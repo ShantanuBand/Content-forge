@@ -1,5 +1,6 @@
 import { spawn } from "child_process";
 import fs from "fs/promises";
+import fsSync from "fs";
 import os from "os";
 import path from "path";
 import vm from "vm";
@@ -53,25 +54,146 @@ function normalizeLanguage(lang = "") {
   return l || "text";
 }
 
-function runSubprocess(command, args, { cwd, timeoutMs, stdinText = "" }) {
+/**
+ * Constructs a minimal, explicitly allowlisted subprocess environment.
+ * Never inherits process.env blindly (prevents leaking secrets such as JWT, DB, or AI keys)
+ * while preserving trusted OS runtime lookup paths (PATH and Linux/macOS shared library paths).
+ */
+export function buildSandboxEnv(overrideEnv = null) {
+  if (overrideEnv && typeof overrideEnv === "object") {
+    return { ...overrideEnv };
+  }
+  const safeEnv = {
+    LANG: "C.UTF-8",
+    LC_ALL: "C.UTF-8",
+    PYTHONUTF8: "1"
+  };
+
+  if (process.env.PATH) {
+    safeEnv.PATH = process.env.PATH;
+  } else if (process.platform !== "win32") {
+    safeEnv.PATH = "/usr/local/bin:/usr/bin:/bin";
+  }
+
+  // Hosted toolcache Python builds (e.g. GitHub Actions) may rely on LD_LIBRARY_PATH for libpython3.11.so
+  if (process.env.LD_LIBRARY_PATH) {
+    safeEnv.LD_LIBRARY_PATH = process.env.LD_LIBRARY_PATH;
+  }
+  if (process.env.DYLD_LIBRARY_PATH) {
+    safeEnv.DYLD_LIBRARY_PATH = process.env.DYLD_LIBRARY_PATH;
+  }
+  if (process.platform === "win32") {
+    if (process.env.SYSTEMROOT) safeEnv.SYSTEMROOT = process.env.SYSTEMROOT;
+    if (process.env.PATHEXT) safeEnv.PATHEXT = process.env.PATHEXT;
+  }
+  return safeEnv;
+}
+
+export function resolveExecutableFromPath(binName) {
+  if (!binName) return null;
+  if (path.isAbsolute(binName)) {
+    return fsSync.existsSync(binName) ? binName : null;
+  }
+  const pathStr = process.env.PATH || (process.platform !== "win32" ? "/usr/local/bin:/usr/bin:/bin" : "");
+  const dirs = pathStr.split(path.delimiter).filter(Boolean);
+  const exts =
+    process.platform === "win32"
+      ? (process.env.PATHEXT || ".EXE;.CMD;.BAT").split(";").filter(Boolean)
+      : [""];
+
+  for (const dir of dirs) {
+    for (const ext of exts) {
+      const candidate = path.join(dir, binName.endsWith(ext) ? binName : `${binName}${ext}`);
+      try {
+        fsSync.accessSync(candidate, process.platform === "win32" ? fsSync.constants.F_OK : fsSync.constants.X_OK);
+        return candidate;
+      } catch {
+        // continue searching PATH
+      }
+    }
+  }
+  return null;
+}
+
+export function getPythonCandidateCommands(configuredExecutable = env.PYTHON_EXECUTABLE) {
+  if (configuredExecutable && configuredExecutable.trim()) {
+    return [configuredExecutable.trim()];
+  }
+  const orderedNames = process.platform === "win32" ? ["python", "python3"] : ["python3", "python"];
+  const resolved = [];
+  const seen = new Set();
+
+  for (const name of orderedNames) {
+    const abs = resolveExecutableFromPath(name);
+    const target = abs || name;
+    if (!seen.has(target)) {
+      seen.add(target);
+      resolved.push(target);
+    }
+  }
+  return resolved;
+}
+
+export function classifySandboxFailure({ stderr = "", spawnErrorCode = null, timedOut = false, exitCode = 0, isSyntax = false } = {}) {
+  if (spawnErrorCode) return "spawn_error";
+  if (timedOut) return "timeout";
+  if (/error while loading shared libraries|libpython|dlopen|symbol lookup error|cannot open shared object file/i.test(stderr)) {
+    return "shared_library_error";
+  }
+  if (isSyntax && exitCode !== 0) return "syntax_error";
+  if (/PermissionError|Sandbox policy/i.test(stderr)) return "permission_error";
+  if (exitCode !== 0) return "runtime_error";
+  return null;
+}
+
+function runSubprocess(command, args, { cwd, timeoutMs, stdinText = "", sandboxEnv = null }) {
   return new Promise((resolve) => {
     const started = Date.now();
     let stdout = "";
     let stderr = "";
     let truncated = false;
     let timedOut = false;
+    let settled = false;
+    let spawnErrorCode = null;
 
     const child = spawn(command, args, {
       cwd,
-      env: process.env.PATH ? { PATH: process.env.PATH } : {}, // Scrubbed environment: zero secrets exposed, PATH kept for Python/Node lookup
+      env: buildSandboxEnv(sandboxEnv),
       stdio: ["pipe", "pipe", "pipe"],
       windowsHide: true
     });
 
     const timer = setTimeout(() => {
       timedOut = true;
-      child.kill("SIGKILL");
+      try {
+        child.kill("SIGKILL");
+      } catch {
+        // ignore if already exited
+      }
     }, timeoutMs);
+
+    const finish = ({ exitCode, signal = null }) => {
+      if (settled) return;
+      settled = true;
+      clearTimeout(timer);
+      if (truncated) {
+        stdout += "\n[output truncated at 16KB limit]";
+      }
+      resolve({
+        command,
+        args,
+        cwd,
+        exitCode,
+        signal,
+        spawnErrorCode,
+        stdout: stdout.trim(),
+        stderr: timedOut
+          ? `Execution timed out after ${timeoutMs}ms (terminated)`
+          : stderr.trim(),
+        timedOut,
+        durationMs: Date.now() - started
+      });
+    };
 
     child.stdout.on("data", (chunk) => {
       if (stdout.length < MAX_OUTPUT_BYTES) {
@@ -90,36 +212,22 @@ function runSubprocess(command, args, { cwd, timeoutMs, stdinText = "" }) {
     });
 
     child.on("error", (err) => {
-      clearTimeout(timer);
-      resolve({
-        exitCode: -1,
-        stdout,
-        stderr: err.message,
-        timedOut: false,
-        durationMs: Date.now() - started
-      });
+      spawnErrorCode = err.code || "SPAWN_ERROR";
+      if (!stderr) stderr = err.message || spawnErrorCode;
+      finish({ exitCode: -1, signal: null });
     });
 
-    child.on("close", (code) => {
-      clearTimeout(timer);
-      if (truncated) {
-        stdout += "\n[output truncated at 16KB limit]";
-      }
-      resolve({
+    child.on("close", (code, signal) => {
+      finish({
         exitCode: code ?? (timedOut ? 137 : 1),
-        stdout: stdout.trim(),
-        stderr: timedOut
-          ? `Execution timed out after ${timeoutMs}ms (terminated)`
-          : stderr.trim(),
-        timedOut,
-        durationMs: Date.now() - started
+        signal: signal || null
       });
     });
 
-    if (stdinText) {
+    if (stdinText && child.stdin) {
       child.stdin.write(stdinText);
     }
-    child.stdin.end();
+    child.stdin?.end();
   });
 }
 
@@ -189,65 +297,134 @@ script.runInThisContext({ timeout: ${env.CODE_EXEC_TIMEOUT_MS} });
   }
 }
 
-async function runPythonSubprocess(args, options) {
-  const res = await runSubprocess("python", args, options);
-  if (res.exitCode === -1 && /ENOENT/i.test(res.stderr || "")) {
-    return runSubprocess("python3", args, options);
+let cachedPythonVersion = null;
+
+async function getPythonVersion(executable, sandboxEnv = null) {
+  if (!executable) return "unknown";
+  if (cachedPythonVersion && cachedPythonVersion.exe === executable) {
+    return cachedPythonVersion.version;
   }
-  return res;
+  const res = await runSubprocess(executable, ["--version"], {
+    cwd: os.tmpdir(),
+    timeoutMs: 1500,
+    sandboxEnv
+  });
+  const ver = (res.stdout || res.stderr || "unknown").trim();
+  if (res.exitCode === 0 && ver) {
+    cachedPythonVersion = { exe: executable, version: ver };
+    return ver;
+  }
+  return "unknown";
 }
 
-async function validatePythonSyntax(code) {
+function sanitizeArgsForDiagnostics(args = [], tempDir = "") {
+  return args.map((a) => (tempDir && typeof a === "string" ? a.replace(tempDir, "<sandbox>") : a));
+}
+
+async function runPythonSubprocess(args, options = {}) {
+  const { pythonExecutable = env.PYTHON_EXECUTABLE, sandboxEnv = null, ...spawnOpts } = options;
+  const candidates = getPythonCandidateCommands(pythonExecutable);
+  let lastRes = null;
+
+  for (const cmd of candidates) {
+    const res = await runSubprocess(cmd, args, { ...spawnOpts, sandboxEnv });
+    lastRes = res;
+    if (res.spawnErrorCode === "ENOENT") {
+      continue;
+    }
+    const errType = classifySandboxFailure({
+      stderr: res.stderr,
+      spawnErrorCode: res.spawnErrorCode,
+      timedOut: res.timedOut,
+      exitCode: res.exitCode
+    });
+    if (errType === "shared_library_error" && candidates.length > 1) {
+      continue;
+    }
+    break;
+  }
+
+  return lastRes || {
+    command: candidates[0] || "python",
+    args,
+    cwd: spawnOpts.cwd,
+    exitCode: -1,
+    signal: null,
+    spawnErrorCode: "ENOENT",
+    stdout: "",
+    stderr: "No Python executable found",
+    timedOut: false,
+    durationMs: 0
+  };
+}
+
+async function validatePythonSyntax(code, runtimeOptions = {}) {
   const tempDir = await fs.mkdtemp(path.join(os.tmpdir(), "cf-pysyn-"));
   try {
     const checker = "import ast, sys; ast.parse(sys.stdin.read())";
-    const res = await runPythonSubprocess(["-I", "-S", "-c", checker], {
+    const args = ["-I", "-S", "-c", checker];
+    const res = await runPythonSubprocess(args, {
       cwd: tempDir,
       timeoutMs: 2500,
-      stdinText: code
+      stdinText: code,
+      pythonExecutable: runtimeOptions.pythonExecutable,
+      sandboxEnv: runtimeOptions.sandboxEnv
+    });
+    const errorType = classifySandboxFailure({
+      stderr: res.stderr,
+      spawnErrorCode: res.spawnErrorCode,
+      timedOut: res.timedOut,
+      exitCode: res.exitCode,
+      isSyntax: true
     });
     if (res.exitCode === 0) {
-      return { valid: true, error: "" };
+      return { valid: true, error: "", res, errorType: null };
     }
-    return { valid: false, error: res.stderr || "Python syntax error" };
+    return { valid: false, error: res.stderr || "Python syntax error", res, errorType };
   } finally {
     await fs.rm(tempDir, { recursive: true, force: true }).catch(() => {});
   }
 }
 
-async function executePythonSandbox(code) {
+async function executePythonSandbox(code, runtimeOptions = {}) {
   const tempDir = await fs.mkdtemp(path.join(os.tmpdir(), "cf-py-"));
   try {
     const runnerPath = path.join(tempDir, "runner.py");
     const snippetPath = path.join(tempDir, "snippet.py");
 
     const runnerSource = `
-import builtins, sys
+import builtins
+
+with open(${JSON.stringify(snippetPath)}, "r", encoding="utf-8") as _f:
+    _user_code = _f.read()
 
 BLOCKED_MODULES = {
     "os", "sys", "subprocess", "socket", "http", "urllib", "requests",
     "shutil", "pathlib", "ctypes", "importlib", "multiprocessing",
-    "threading", "pty", "fcntl", "resource", "signal", "webbrowser", "tempfile"
+    "threading", "pty", "tty", "fcntl", "resource", "signal", "webbrowser",
+    "tempfile", "io", "_io", "posix", "nt", "codecs", "pickle", "marshal",
+    "inspect", "pdb", "bdb", "mmap"
 }
 
-orig_import = builtins.__import__
-def safe_import(name, globals=None, locals=None, fromlist=(), level=0):
+_orig_import = builtins.__import__
+def _safe_import(name, globals=None, locals=None, fromlist=(), level=0):
     root = name.split(".")[0]
     if root in BLOCKED_MODULES:
         raise ImportError(f"Sandbox policy: module '{name}' is blocked")
-    return orig_import(name, globals, locals, fromlist, level)
+    return _orig_import(name, globals, locals, fromlist, level)
 
-def blocked_open(*args, **kwargs):
+def _blocked_open(*args, **kwargs):
     raise PermissionError("Sandbox policy: filesystem access via open() is disabled")
 
-builtins.__import__ = safe_import
-builtins.open = blocked_open
+builtins.__import__ = _safe_import
+builtins.open = _blocked_open
 
-with orig_import("io").open(${JSON.stringify(snippetPath)}, "r", encoding="utf-8") as f:
-    user_code = f.read()
+_safe_builtins = dict(vars(builtins))
+_safe_builtins["__import__"] = _safe_import
+_safe_builtins["open"] = _blocked_open
 
-safe_globals = {"__name__": "__main__", "__builtins__": builtins}
-exec(compile(user_code, "snippet.py", "exec"), safe_globals, safe_globals)
+_safe_globals = {"__name__": "__main__", "__builtins__": _safe_builtins}
+exec(compile(_user_code, "snippet.py", "exec"), _safe_globals, _safe_globals)
 `;
 
     await Promise.all([
@@ -255,10 +432,38 @@ exec(compile(user_code, "snippet.py", "exec"), safe_globals, safe_globals)
       fs.writeFile(snippetPath, code, "utf8")
     ]);
 
-    return await runPythonSubprocess(["-I", "-S", runnerPath], {
+    const timeoutMs = runtimeOptions.timeoutMs || env.CODE_EXEC_TIMEOUT_MS;
+    const args = ["-I", "-S", runnerPath];
+    const res = await runPythonSubprocess(args, {
       cwd: tempDir,
-      timeoutMs: env.CODE_EXEC_TIMEOUT_MS
+      timeoutMs,
+      pythonExecutable: runtimeOptions.pythonExecutable,
+      sandboxEnv: runtimeOptions.sandboxEnv
     });
+    const pythonVersion = await getPythonVersion(res.command, runtimeOptions.sandboxEnv);
+    const errorType = classifySandboxFailure({
+      stderr: res.stderr,
+      spawnErrorCode: res.spawnErrorCode,
+      timedOut: res.timedOut,
+      exitCode: res.exitCode
+    });
+
+    return {
+      ...res,
+      diagnostics: {
+        resolvedExecutable: res.command,
+        pythonVersion,
+        sanitizedArgs: sanitizeArgsForDiagnostics(args, tempDir),
+        workingDirectory: path.basename(tempDir),
+        exitCode: res.exitCode,
+        signal: res.signal,
+        spawnErrorCode: res.spawnErrorCode,
+        timedOut: res.timedOut,
+        errorType,
+        stdoutPreview: (res.stdout || "").slice(0, 200),
+        stderrPreview: (res.stderr || "").slice(0, 400)
+      }
+    };
   } finally {
     await fs.rm(tempDir, { recursive: true, force: true }).catch(() => {});
   }
@@ -309,7 +514,8 @@ function validateTypeScriptSyntax(code) {
 export async function validateCodeSnippet({
   code = "",
   language = "text",
-  blockIndex = 0
+  blockIndex = 0,
+  _runtimeOptions = {}
 }) {
   const normalizedLang = normalizeLanguage(language);
   const started = Date.now();
@@ -451,8 +657,9 @@ export async function validateCodeSnippet({
 
   // 4. Python
   if (normalizedLang === "python") {
-    const syntax = await validatePythonSyntax(code);
+    const syntax = await validatePythonSyntax(code, _runtimeOptions);
     if (!syntax.valid) {
+      const pythonVersion = await getPythonVersion(syntax.res?.command, _runtimeOptions.sandboxEnv);
       return {
         blockIndex,
         language: "python",
@@ -461,9 +668,22 @@ export async function validateCodeSnippet({
         syntaxValid: false,
         stdout: "",
         stderr: syntax.error,
-        exitCode: 1,
+        exitCode: syntax.res?.exitCode ?? 1,
         durationMs: Date.now() - started,
         errorMessage: syntax.error,
+        diagnostics: {
+          resolvedExecutable: syntax.res?.command || null,
+          pythonVersion,
+          sanitizedArgs: ["-I", "-S", "-c", "<ast.parse>"],
+          workingDirectory: syntax.res?.cwd ? path.basename(syntax.res.cwd) : null,
+          exitCode: syntax.res?.exitCode ?? 1,
+          signal: syntax.res?.signal || null,
+          spawnErrorCode: syntax.res?.spawnErrorCode || null,
+          timedOut: Boolean(syntax.res?.timedOut),
+          errorType: syntax.errorType || "syntax_error",
+          stdoutPreview: "",
+          stderrPreview: (syntax.error || "").slice(0, 400)
+        },
         disclaimer: DISCLAIMER
       };
     }
@@ -484,8 +704,8 @@ export async function validateCodeSnippet({
       };
     }
 
-    const execRes = await executePythonSandbox(code);
-    const passed = execRes.exitCode === 0 && !execRes.timedOut;
+    const execRes = await executePythonSandbox(code, _runtimeOptions);
+    const passed = execRes.exitCode === 0 && !execRes.timedOut && !execRes.spawnErrorCode;
     return {
       blockIndex,
       language: "python",
@@ -497,6 +717,7 @@ export async function validateCodeSnippet({
       exitCode: execRes.exitCode,
       durationMs: execRes.durationMs,
       errorMessage: passed ? "" : execRes.stderr || "Python execution failed",
+      diagnostics: execRes.diagnostics,
       disclaimer: DISCLAIMER
     };
   }

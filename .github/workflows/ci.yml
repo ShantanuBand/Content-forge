@@ -39,6 +39,19 @@ jobs:
         working-directory: backend
         run: npm ci --ignore-scripts
 
+      - name: Verify Python runtime and sandbox readiness
+        run: |
+          command -v python || true
+          command -v python3 || true
+          python --version || true
+          python3 --version || true
+          PYTHON_PATH="$(command -v python || command -v python3)"
+          echo "Resolved PYTHON_PATH=$PYTHON_PATH"
+          echo "PYTHON_EXECUTABLE=$PYTHON_PATH" >> "$GITHUB_ENV"
+          "$PYTHON_PATH" -c "import sys; print('sys.executable:', sys.executable); print('arithmetic:', 10 + 5)"
+          "$PYTHON_PATH" -I -S -c "import ast, sys; ast.parse('print(10 + 5)'); print('isolated_ok')"
+          ldd "$PYTHON_PATH" || true
+
       - name: Run Vitest suite
         working-directory: backend
         env:

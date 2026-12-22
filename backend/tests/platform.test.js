@@ -298,7 +298,7 @@ describe("Phase 2 & 3: RAG Pipeline, Multi-Agent Generation, Code Sandbox & Expo
     expect(jsEscape.status).toBe("execution_failed");
 
     const pyOk = await validateCodeSnippet({ language: "python", code: "print(10 + 5)" });
-    expect(pyOk.status).toBe("execution_passed");
+    expect(pyOk.status, `Python sandbox diagnostics: ${JSON.stringify(pyOk.diagnostics)}`).toBe("execution_passed");
     expect(pyOk.stdout).toBe("15");
 
     const pyEscape = await validateCodeSnippet({

@@ -32,6 +32,7 @@ const envSchema = z.object({
     .transform((v) => v !== "false"),
   CODE_EXEC_TIMEOUT_MS: z.coerce.number().int().positive().default(3000),
   CODE_EXEC_MAX_MEMORY_MB: z.coerce.number().int().positive().default(64),
+  PYTHON_EXECUTABLE: z.string().trim().optional(),
   MAX_UPLOAD_SIZE_MB: z.coerce.number().positive().default(10)
 });
 
