@@ -1,12 +1,12 @@
 # Multi-stage Production Dockerfile for ContentForge AI Platform
-FROM node:20-alpine AS frontend-builder
+FROM node:24-alpine AS frontend-builder
 WORKDIR /app/frontend
 COPY frontend/package*.json ./
 RUN npm ci
 COPY frontend ./
 RUN npm run build
 
-FROM node:20-alpine AS production
+FROM node:24-alpine AS production
 WORKDIR /app
 
 # Install Python 3 for sandboxed Python syntax & execution validation (optional if disabled)

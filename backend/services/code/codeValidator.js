@@ -280,10 +280,13 @@ script.runInThisContext({ timeout: ${env.CODE_EXEC_TIMEOUT_MS} });
       fs.writeFile(snippetPath, code, "utf8")
     ]);
 
+    const nodeMajor = parseInt((process.versions?.node || "20").split(".")[0], 10);
+    const permissionFlag = nodeMajor >= 22 ? "--permission" : "--experimental-permission";
+
     const res = await runSubprocess(
       process.execPath,
       [
-        "--experimental-permission",
+        permissionFlag,
         `--allow-fs-read=${tempDir}`,
         `--max-old-space-size=${env.CODE_EXEC_MAX_MEMORY_MB}`,
         runnerPath
