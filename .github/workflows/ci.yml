@@ -10,6 +10,16 @@ jobs:
   backend-tests:
     name: Backend Security, RAG & Pipeline Tests
     runs-on: ubuntu-latest
+    services:
+      mongodb:
+        image: mongo:7.0
+        ports:
+          - 27017:27017
+        options: >-
+          --health-cmd "mongosh --eval 'db.adminCommand({ping:1})'"
+          --health-interval 10s
+          --health-timeout 5s
+          --health-retries 5
     steps:
       - uses: actions/checkout@v4
 
@@ -33,7 +43,8 @@ jobs:
         working-directory: backend
         env:
           NODE_ENV: test
-        run: npm test
+          TEST_MONGO_URI: mongodb://127.0.0.1:27017/contentforge_ci
+        run: npx vitest run --fileParallelism=false
 
   frontend-build:
     name: Frontend Build & Lint

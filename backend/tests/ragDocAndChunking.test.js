@@ -3,7 +3,7 @@ import request from "supertest";
 import mongoose from "mongoose";
 import PDFDocument from "pdfkit";
 import { Document as DocxDoc, Packer, Paragraph, HeadingLevel, Table, TableRow, TableCell } from "docx";
-import { MongoMemoryServer } from "mongodb-memory-server";
+import { connectTestDb, disconnectTestDb } from "./helpers/testDb.js";
 import app from "../app.js";
 import DocumentModel from "../models/Document.js";
 import DocumentChunk from "../models/DocumentChunk.js";
@@ -11,7 +11,6 @@ import { chunkDocumentText } from "../services/rag/chunker.js";
 import { extractTextFromBuffer } from "../services/rag/textExtractor.js";
 import { env } from "../config/env.js";
 
-let mongoServer;
 let userToken;
 
 function buildPdfBuffer(pagesText = [], options = {}) {
@@ -63,13 +62,11 @@ beforeAll(async () => {
   env.GROQ_API_KEY = "";
   env.GEMINI_KEY = "";
   env.OPENAI_API_KEY = "";
-  mongoServer = await MongoMemoryServer.create({ binary: { version: "7.0.14" } });
-  await mongoose.connect(mongoServer.getUri());
+  await connectTestDb();
 }, 360000);
 
 afterAll(async () => {
-  await mongoose.disconnect();
-  if (mongoServer) await mongoServer.stop();
+  await disconnectTestDb();
 });
 
 beforeEach(async () => {

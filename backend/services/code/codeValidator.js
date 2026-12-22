@@ -63,7 +63,7 @@ function runSubprocess(command, args, { cwd, timeoutMs, stdinText = "" }) {
 
     const child = spawn(command, args, {
       cwd,
-      env: {}, // Scrubbed environment: zero secrets exposed
+      env: process.env.PATH ? { PATH: process.env.PATH } : {}, // Scrubbed environment: zero secrets exposed, PATH kept for Python/Node lookup
       stdio: ["pipe", "pipe", "pipe"],
       windowsHide: true
     });
@@ -189,11 +189,19 @@ script.runInThisContext({ timeout: ${env.CODE_EXEC_TIMEOUT_MS} });
   }
 }
 
+async function runPythonSubprocess(args, options) {
+  const res = await runSubprocess("python", args, options);
+  if (res.exitCode === -1 && /ENOENT/i.test(res.stderr || "")) {
+    return runSubprocess("python3", args, options);
+  }
+  return res;
+}
+
 async function validatePythonSyntax(code) {
   const tempDir = await fs.mkdtemp(path.join(os.tmpdir(), "cf-pysyn-"));
   try {
     const checker = "import ast, sys; ast.parse(sys.stdin.read())";
-    const res = await runSubprocess("python", ["-I", "-S", "-c", checker], {
+    const res = await runPythonSubprocess(["-I", "-S", "-c", checker], {
       cwd: tempDir,
       timeoutMs: 2500,
       stdinText: code
@@ -247,7 +255,7 @@ exec(compile(user_code, "snippet.py", "exec"), safe_globals, safe_globals)
       fs.writeFile(snippetPath, code, "utf8")
     ]);
 
-    return await runSubprocess("python", ["-I", "-S", runnerPath], {
+    return await runPythonSubprocess(["-I", "-S", runnerPath], {
       cwd: tempDir,
       timeoutMs: env.CODE_EXEC_TIMEOUT_MS
     });

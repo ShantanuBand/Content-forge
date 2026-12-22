@@ -1,28 +1,22 @@
 import { describe, it, expect, beforeAll, afterAll, beforeEach } from "vitest";
 import request from "supertest";
 import mongoose from "mongoose";
-import { MongoMemoryServer } from "mongodb-memory-server";
+import { connectTestDb, disconnectTestDb } from "./helpers/testDb.js";
 import app from "../app.js";
 import GenerationJob from "../models/GenerationJob.js";
 import { resetProviderHealthForTests } from "../services/ai/providerRouter.js";
 
 import { env } from "../config/env.js";
 
-let mongoServer;
-
 beforeAll(async () => {
   env.GROQ_API_KEY = "";
   env.GEMINI_KEY = "";
   env.OPENAI_API_KEY = "";
-  mongoServer = await MongoMemoryServer.create({
-    binary: { version: "7.0.14" }
-  });
-  await mongoose.connect(mongoServer.getUri());
+  await connectTestDb();
 }, 360000);
 
 afterAll(async () => {
-  await mongoose.disconnect();
-  if (mongoServer) await mongoServer.stop();
+  await disconnectTestDb();
 });
 
 beforeEach(async () => {

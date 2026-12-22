@@ -6,7 +6,7 @@ import request from "supertest";
 import mongoose from "mongoose";
 import jwt from "jsonwebtoken";
 import PDFDocument from "pdfkit";
-import { MongoMemoryServer } from "mongodb-memory-server";
+import { connectTestDb, disconnectTestDb } from "./helpers/testDb.js";
 import app from "../app.js";
 import Citation from "../models/Citation.js";
 import Document from "../models/Document.js";
@@ -27,7 +27,6 @@ import { env } from "../config/env.js";
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const RESULTS_DIR = path.join(__dirname, "results");
 
-let mongoServer;
 let user1Token;
 let user1Id;
 let user2Token;
@@ -51,13 +50,11 @@ beforeAll(async () => {
   env.GROQ_API_KEY = "";
   env.GEMINI_KEY = "";
   env.OPENAI_API_KEY = "";
-  mongoServer = await MongoMemoryServer.create({ binary: { version: "7.0.14" } });
-  await mongoose.connect(mongoServer.getUri());
+  await connectTestDb();
 }, 360000);
 
 afterAll(async () => {
-  await mongoose.disconnect();
-  if (mongoServer) await mongoServer.stop();
+  await disconnectTestDb();
 });
 
 beforeEach(async () => {
