@@ -1,0 +1,15 @@
+node_modules
+backend/node_modules
+frontend/node_modules
+frontend/dist
+.git
+.env
+.env.*
+*.env
+backend/.env
+frontend/.env
+!.env.example
+!backend/.env.example
+*.log
+backend/run_cmd.js
+backend/test_ai_key.js

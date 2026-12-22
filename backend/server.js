@@ -1,6 +1,6 @@
+import { env } from "./config/env.js";
 import mongoose from "mongoose";
 import app from "./app.js";
-import { env } from "./config/env.js";
 import { logger } from "./config/logger.js";
 import { runSafeStartupMigration } from "./services/migrationService.js";
 import { initializeQueues, shutdownQueues } from "./queues/queueService.js";
@@ -22,6 +22,10 @@ async function startServer() {
     } catch (err) {
       logger.error({ err: err.message }, "MongoDB connection error");
     }
+  } else if (env.NODE_ENV === "production") {
+    logger.error(
+      "MONGO_URI is not configured in production; database-backed endpoints (auth, drafts, RAG) will fail until MONGO_URI is set"
+    );
   } else {
     logger.warn("MONGO_URI is not configured; database operations will fail until configured");
   }
