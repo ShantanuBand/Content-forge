@@ -162,17 +162,29 @@ describe("Phase 1: Auth, Security, Ownership & Legacy Migration", () => {
 
     const reg = await request(app)
       .post("/api/auth/register")
-      .send({ name: "Owner", email: "owner@example.com", password: "Password123" });
+      .send({ name: "Regular User", email: "regular@example.com", password: "Password123" });
+
+    // Non-admin users MUST NOT claim unowned legacy drafts
+    const deniedClaim = await request(app)
+      .post("/api/drafts/claim-legacy")
+      .set("Authorization", `Bearer ${reg.body.accessToken}`);
+    expect(deniedClaim.status).toBe(403);
+
+    // Promote explicit admin account and verify claiming works for admin only
+    await User.updateOne({ email: "regular@example.com" }, { $set: { role: "admin" } });
+    const adminLogin = await request(app)
+      .post("/api/auth/login")
+      .send({ email: "regular@example.com", password: "Password123" });
 
     const claimRes = await request(app)
       .post("/api/drafts/claim-legacy")
-      .set("Authorization", `Bearer ${reg.body.accessToken}`);
+      .set("Authorization", `Bearer ${adminLogin.body.accessToken}`);
     expect(claimRes.status).toBe(200);
     expect(claimRes.body.claimedCount).toBe(1);
 
     const listRes = await request(app)
       .get("/api/drafts")
-      .set("Authorization", `Bearer ${reg.body.accessToken}`);
+      .set("Authorization", `Bearer ${adminLogin.body.accessToken}`);
     expect(listRes.body.drafts.length).toBe(1);
     expect(listRes.body.drafts[0].title).toBe("Legacy Pre-Upgrade Article");
   });

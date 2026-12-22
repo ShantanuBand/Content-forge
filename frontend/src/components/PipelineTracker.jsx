@@ -115,8 +115,8 @@ export default function PipelineTracker({
           {
             keyName: "rag-search",
             title: "Hybrid Search",
-            metric: "0.65 / 0.35",
-            subtitle: "Cosine + Lexical or Atlas",
+            metric: "0.52 / 0.36 / 0.12",
+            subtitle: "Cosine + Lexical + Title or Atlas",
             status: "completed",
             badgeText: "RETRIEVE"
           },

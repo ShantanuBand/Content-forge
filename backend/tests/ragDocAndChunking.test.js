@@ -144,14 +144,14 @@ describe("Section 2: Document Upload Testing (DOC-01 to DOC-16)", () => {
       .attach("file", Buffer.from("MZ\x90\x00binary"), "payload.exe");
     expect(exeRes.status).toBe(400);
 
-    // DOC-09: oversized > MAX_UPLOAD_SIZE_MB (10MB default)
+    // DOC-09: oversized > MAX_UPLOAD_SIZE_MB (10MB default) returns 413 Payload Too Large
     const bigBuf = Buffer.alloc((env.MAX_UPLOAD_SIZE_MB + 1) * 1024 * 1024, "a");
     const bigRes = await request(app)
       .post("/api/documents/upload?wait=true")
       .set("Authorization", `Bearer ${userToken}`)
       .attach("file", bigBuf, "huge.txt");
-    expect(bigRes.status).toBe(400);
-    expect(["LIMIT_FILE_SIZE", "UPLOAD_ERROR"]).toContain(bigRes.body.code);
+    expect(bigRes.status).toBe(413);
+    expect(["LIMIT_FILE_SIZE", "PAYLOAD_TOO_LARGE"]).toContain(bigRes.body.code);
 
     // DOC-16: misleading extensions
     const fakePdf = await request(app)

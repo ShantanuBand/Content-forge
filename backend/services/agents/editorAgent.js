@@ -1,5 +1,25 @@
 import { routeAICall } from "../ai/providerRouter.js";
 
+/**
+ * Strips stray unverified citation markers like [1] in prose ONLY — never touches code blocks
+ * or inline code (so array indexing like arr[0] is always preserved intact).
+ */
+function stripProseCitationsSafely(markdown = "") {
+  const codePlaceholders = [];
+  const masked = markdown.replace(/(```[\s\S]*?```|`[^`\n]+`)/g, (match) => {
+    const token = `__CF_CODE_BLOCK_${codePlaceholders.length}__`;
+    codePlaceholders.push(match);
+    return token;
+  });
+
+  const cleaned = masked
+    .replace(/\s*\[\d+\]/g, "")
+    .replace(/\n+##\s+References[\s\S]*$/i, "")
+    .trim();
+
+  return cleaned.replace(/__CF_CODE_BLOCK_(\d+)__/g, (_m, idx) => codePlaceholders[Number(idx)] ?? "");
+}
+
 export async function runEditorAgent({
   userId,
   jobId,
@@ -12,11 +32,8 @@ export async function runEditorAgent({
   onToken,
   signal
 }) {
-  // Strip any leftover bracketed citation numbers like [1] and trailing References sections
-  let cleanedInput = (draftMarkdown || "")
-    .replace(/\s*\[\d+\]/g, "")
-    .replace(/\n+##\s+References[\s\S]*$/i, "")
-    .trim();
+  // Preserve code blocks untouched while removing leftover stray citation markers from prose
+  const cleanedInput = stripProseCitationsSafely(draftMarkdown || "");
 
   const systemPrompt = `You are a Principal Technical Editor.
 Polish the provided Markdown article for clarity, grammar, flow, and consistency.

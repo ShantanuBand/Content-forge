@@ -1,3 +1,4 @@
+import mongoose from "mongoose";
 import { z } from "zod";
 import { validateCodeSnippet, validateMarkdownCodeBlocks } from "../services/code/codeValidator.js";
 import { routeAICall } from "../services/ai/providerRouter.js";
@@ -9,6 +10,10 @@ export const validateCodeSchema = z.object({
   language: z.string().min(1).max(40),
   blockIndex: z.number().int().nonnegative().optional(),
   validationId: z.string().optional()
+});
+
+export const validateMarkdownSchema = z.object({
+  markdown: z.string().min(1, "Markdown content is required").max(200000)
 });
 
 export const suggestFixSchema = z.object({
@@ -23,6 +28,12 @@ export const validateCode = async (req, res, next) => {
     const result = await validateCodeSnippet({ code, language, blockIndex });
 
     if (validationId) {
+      if (!mongoose.Types.ObjectId.isValid(validationId)) {
+        return next(new AppError("Invalid validationId format", 400, "INVALID_ID"));
+      }
+      if (mongoose.connection.readyState !== 1) {
+        return next(new AppError("Database service is currently unavailable", 503, "DATABASE_UNAVAILABLE"));
+      }
       const existing = await CodeValidationResult.findById(validationId);
       if (!existing) {
         return next(new AppError("Validation record not found", 404, "NOT_FOUND"));

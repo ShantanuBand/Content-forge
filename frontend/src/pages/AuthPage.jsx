@@ -41,11 +41,14 @@ export default function AuthPage() {
     setError("");
     try {
       setLoading(true);
-      const uniqueSuffix = Math.random().toString(36).slice(2, 8);
+      const randBytes = new Uint8Array(12);
+      window.crypto.getRandomValues(randBytes);
+      const randHex = Array.from(randBytes, (b) => b.toString(16).padStart(2, "0")).join("");
+      const uniqueSuffix = randHex.slice(0, 8);
       await register(
         "Demo Architect",
         `architect.${uniqueSuffix}@contentforge.local`,
-        "ForgePass2026"
+        `Cf!${randHex}`
       );
       navigate("/");
     } catch (err) {

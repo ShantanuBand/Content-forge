@@ -36,7 +36,7 @@ export function AnimatedText({
     }, initialDelay);
 
     return () => clearTimeout(startTimer);
-  }, [text, speed, initialDelay, animKey]);
+  }, [text, speed, initialDelay, animKey, characters.length]);
 
   const handleReplay = () => {
     if (!interactive) return;
@@ -44,7 +44,7 @@ export function AnimatedText({
   };
 
   return (
-    <Component
+    <span
       key={animKey}
       className={`animated-text-root ${className} ${interactive ? "interactive" : ""}`}
       onClick={handleReplay}
@@ -64,7 +64,7 @@ export function AnimatedText({
       {showCursor && visibleCount < characters.length && (
         <span className="typing-cursor">|</span>
       )}
-    </Component>
+    </span>
   );
 }
 

@@ -7,7 +7,9 @@ import {
   SparklesIcon,
   SunIcon,
   MoonIcon,
-  FileTextIcon
+  FileTextIcon,
+  BarChartIcon,
+  LockIcon
 } from "./Icons";
 
 export default function Navbar() {
@@ -51,6 +53,20 @@ export default function Navbar() {
           >
             <DatabaseIcon />
             <span>RAG</span>
+          </NavLink>
+          <NavLink
+            to="/analytics"
+            className={({ isActive }) => `orion-nav-link ${isActive ? "active" : ""}`}
+          >
+            <BarChartIcon />
+            <span>Analytics</span>
+          </NavLink>
+          <NavLink
+            to="/security"
+            className={({ isActive }) => `orion-nav-link ${isActive ? "active" : ""}`}
+          >
+            <LockIcon />
+            <span>Security</span>
           </NavLink>
         </nav>
       )}

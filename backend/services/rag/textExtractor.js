@@ -148,33 +148,36 @@ export async function extractTextFromBuffer(buffer, sourceType) {
 }
 
 export async function extractTextFromUrl(rawUrl) {
-  const { url } = await validateExternalUrl(rawUrl);
+  let currentUrl = (await validateExternalUrl(rawUrl)).url;
+  let response = null;
+  const maxRedirects = 2;
 
-  const response = await axios.get(url, {
-    timeout: 10000,
-    maxContentLength: MAX_URL_BYTES,
-    maxRedirects: 2,
-    responseType: "text",
-    headers: {
-      "User-Agent": "ContentForge-DocIngestor/2.0 (+https://contentforge.local)",
-      Accept: "text/html, text/plain, text/markdown;q=0.9"
-    },
-    beforeRedirect: (options) => {
-      const target = `${options.protocol}//${options.hostname}${options.path || ""}`;
-      if (!["http:", "https:"].includes(options.protocol)) {
-        throw new Error("Redirect to unsupported protocol blocked");
+  // Manually follow redirects so EVERY hop undergoes full async DNS/SSRF validation
+  for (let hop = 0; hop <= maxRedirects; hop += 1) {
+    response = await axios.get(currentUrl, {
+      timeout: 10000,
+      maxContentLength: MAX_URL_BYTES,
+      maxRedirects: 0,
+      validateStatus: (status) => status >= 200 && status < 400,
+      responseType: "text",
+      headers: {
+        "User-Agent": "ContentForge-DocIngestor/2.0 (+https://contentforge.local)",
+        Accept: "text/html, text/plain, text/markdown;q=0.9"
       }
-      if (options.hostname === "localhost" || options.hostname === "127.0.0.1") {
-        throw new Error(`Redirect to restricted host blocked: ${target}`);
+    });
+
+    if (response.status >= 300 && response.status < 400 && response.headers.location) {
+      if (hop === maxRedirects) {
+        throw new Error("Too many redirects while fetching documentation URL");
       }
+      const nextUrl = new URL(response.headers.location, currentUrl).toString();
+      currentUrl = (await validateExternalUrl(nextUrl)).url;
+      continue;
     }
-  });
-
-  // Check final URL against SSRF if redirects occurred
-  const finalUrl = response.request?.res?.responseUrl || url;
-  if (finalUrl !== url) {
-    await validateExternalUrl(finalUrl);
+    break;
   }
+
+  const url = currentUrl;
 
   const contentType = String(response.headers["content-type"] || "").toLowerCase();
   const body = typeof response.data === "string" ? response.data : String(response.data || "");

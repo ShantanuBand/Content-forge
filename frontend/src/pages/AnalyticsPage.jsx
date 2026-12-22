@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useEffect, useState, useCallback } from "react";
 import { api } from "../services/api";
 import { RefreshIcon, ShieldCheckIcon } from "../components/Icons";
 
@@ -17,21 +17,22 @@ export default function AnalyticsPage() {
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
 
-  const loadAnalytics = async (selectedRange = range) => {
+  const loadAnalytics = useCallback(async (selectedRange) => {
     try {
       setLoading(true);
       const res = await api.get("/analytics", { params: { range: selectedRange } });
       setData(res.data);
+      setError("");
     } catch (err) {
       setError(err.response?.data?.message || "Failed to load analytics");
     } finally {
       setLoading(false);
     }
-  };
+  }, []);
 
   useEffect(() => {
     loadAnalytics(range);
-  }, [range]);
+  }, [range, loadAnalytics]);
 
   if (loading && !data) {
     return (

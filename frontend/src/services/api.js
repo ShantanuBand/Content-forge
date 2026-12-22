@@ -32,23 +32,17 @@ function isTokenExpiringSoon(token, bufferMs = 45000) {
   }
 }
 
-async function performTokenRefresh() {
+export async function performTokenRefresh() {
   if (!refreshPromise) {
-    const storedRefresh = localStorage.getItem("cf_refresh_token");
+    // Rely on HttpOnly cookie (cf_refresh_token) sent via withCredentials; never store refresh tokens in localStorage
     refreshPromise = axios
-      .post(
-        "/api/auth/refresh",
-        storedRefresh ? { refreshToken: storedRefresh } : {},
-        { withCredentials: true }
-      )
+      .post("/api/auth/refresh", {}, { withCredentials: true })
       .then((res) => {
-        const { accessToken, refreshToken } = res.data;
-        if (accessToken) {
-          localStorage.setItem("cf_access_token", accessToken);
-          if (refreshToken) localStorage.setItem("cf_refresh_token", refreshToken);
-          if (onTokensUpdated) onTokensUpdated(accessToken);
+        const { accessToken, user } = res.data || {};
+        if (accessToken && onTokensUpdated) {
+          onTokensUpdated(accessToken, user);
         }
-        return accessToken;
+        return res.data;
       })
       .finally(() => {
         refreshPromise = null;
@@ -58,7 +52,7 @@ async function performTokenRefresh() {
 }
 
 api.interceptors.request.use(async (config) => {
-  let token = accessTokenRef ? accessTokenRef() : localStorage.getItem("cf_access_token");
+  let token = accessTokenRef ? accessTokenRef() : null;
   const isAuthEndpoint =
     config?.url?.includes("/auth/login") ||
     config?.url?.includes("/auth/register") ||
@@ -68,7 +62,7 @@ api.interceptors.request.use(async (config) => {
   if (token && !isAuthEndpoint && isTokenExpiringSoon(token)) {
     try {
       const refreshed = await performTokenRefresh();
-      if (refreshed) token = refreshed;
+      if (refreshed?.accessToken) token = refreshed.accessToken;
     } catch {
       // Response interceptor handles expired/invalid refresh cleanly
     }
@@ -93,14 +87,12 @@ api.interceptors.response.use(
     ) {
       originalRequest._retry = true;
       try {
-        const accessToken = await performTokenRefresh();
-        if (accessToken) {
-          originalRequest.headers.Authorization = `Bearer ${accessToken}`;
+        const refreshed = await performTokenRefresh();
+        if (refreshed?.accessToken) {
+          originalRequest.headers.Authorization = `Bearer ${refreshed.accessToken}`;
           return api(originalRequest);
         }
       } catch {
-        localStorage.removeItem("cf_access_token");
-        localStorage.removeItem("cf_refresh_token");
         if (onAuthExpired) onAuthExpired();
       }
     }
@@ -109,6 +101,6 @@ api.interceptors.response.use(
 );
 
 export function getAuthHeaders() {
-  const token = accessTokenRef ? accessTokenRef() : localStorage.getItem("cf_access_token");
+  const token = accessTokenRef ? accessTokenRef() : null;
   return token ? { Authorization: `Bearer ${token}` } : {};
 }

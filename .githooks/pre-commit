@@ -1,0 +1,11 @@
+#!/bin/sh
+# ContentForge local pre-commit secret-scanning hook.
+# Note: Local hooks can be bypassed (e.g. --no-verify) and MUST NOT be the only control.
+# Enable GitHub Secret Scanning & Push Protection in repository settings as well.
+
+if ! command -v node >/dev/null 2>&1; then
+  echo "[pre-commit] WARNING: node not found; skipping secret scan."
+  exit 0
+fi
+
+node "$(git rev-parse --show-toplevel)/.githooks/scan-staged.mjs"

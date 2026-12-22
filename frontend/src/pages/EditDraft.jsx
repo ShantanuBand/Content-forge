@@ -1,4 +1,4 @@
-import { useEffect, useState, useRef, useMemo } from "react";
+import { useEffect, useState, useRef, useMemo, useCallback } from "react";
 import { useParams, useNavigate } from "react-router-dom";
 import { api } from "../services/api";
 import MarkdownRenderer from "../components/MarkdownRenderer";
@@ -65,7 +65,7 @@ function EditDraft() {
   const textareaRef = useRef(null);
   const lastSavedRef = useRef({ title: "", content: "" });
 
-  const loadArticle = async () => {
+  const loadArticle = useCallback(async () => {
     try {
       setLoading(true);
       setError(null);
@@ -81,9 +81,9 @@ function EditDraft() {
     } finally {
       setLoading(false);
     }
-  };
+  }, [id]);
 
-  const loadVersions = async () => {
+  const loadVersions = useCallback(async () => {
     try {
       const res = await api.get(`/drafts/${id}/versions`);
       const list = res.data.versions || [];
@@ -95,33 +95,50 @@ function EditDraft() {
     } catch {
       // ignore
     }
-  };
+  }, [id]);
 
   useEffect(() => {
     loadArticle();
     loadVersions();
-  }, [id]);
+  }, [loadArticle, loadVersions]);
+
+  // Warn before closing tab with unsaved edits
+  useEffect(() => {
+    const onBeforeUnload = (e) => {
+      if (
+        title.trim() !== lastSavedRef.current.title.trim() ||
+        content.trim() !== lastSavedRef.current.content.trim()
+      ) {
+        e.preventDefault();
+        e.returnValue = "";
+      }
+    };
+    window.addEventListener("beforeunload", onBeforeUnload);
+    return () => window.removeEventListener("beforeunload", onBeforeUnload);
+  }, [title, content]);
 
   // Auto-save debounced
   useEffect(() => {
     if (!autoSaveEnabled || loading) return;
+    const trimmedTitle = title.trim();
+    const trimmedContent = content.trim();
     if (
-      title === lastSavedRef.current.title &&
-      content === lastSavedRef.current.content
+      trimmedTitle === lastSavedRef.current.title.trim() &&
+      trimmedContent === lastSavedRef.current.content.trim()
     ) {
       return;
     }
-    if (!title.trim() || !content.trim()) return;
+    if (!trimmedTitle || !trimmedContent) return;
 
     const timer = setTimeout(async () => {
       try {
         setAutoSaveStatus("Auto-saving...");
         await api.put(`/drafts/${id}`, {
-          title: title.trim(),
-          content: content.trim(),
+          title: trimmedTitle,
+          content: trimmedContent,
           summary: "Auto-saved revision"
         });
-        lastSavedRef.current = { title, content };
+        lastSavedRef.current = { title: trimmedTitle, content: trimmedContent };
         setAutoSaveStatus(`Saved at ${new Date().toLocaleTimeString()}`);
         loadVersions();
       } catch {
@@ -130,7 +147,7 @@ function EditDraft() {
     }, 3000);
 
     return () => clearTimeout(timer);
-  }, [title, content, autoSaveEnabled, loading, id]);
+  }, [title, content, autoSaveEnabled, loading, id, loadVersions]);
 
   const wordCount = useMemo(
     () => (content ? content.trim().split(/\s+/).filter(Boolean).length : 0),
@@ -206,7 +223,12 @@ function EditDraft() {
   const acceptAiPreview = () => {
     if (!aiPreview) return;
     if (aiPreview.isFullReplace) {
-      updateContentWithHistory(aiPreview.suggestedText + content.slice(2000));
+      if (!content.startsWith(aiPreview.originalText)) {
+        alert("Content changed while AI suggestion was running. Please select text and re-run.");
+        setAiPreview(null);
+        return;
+      }
+      updateContentWithHistory(aiPreview.suggestedText + content.slice(aiPreview.originalText.length));
     } else {
       const updated =
         content.slice(0, selectionRange.start) +
@@ -371,8 +393,10 @@ function EditDraft() {
               type="button"
               className="mini-action-btn"
               onClick={() => {
-                navigator.clipboard.writeText(`${window.location.origin}/share/${shareSlug}`);
-                alert("Share link copied to clipboard!");
+                navigator.clipboard
+                  ?.writeText(`${window.location.origin}/share/${shareSlug}`)
+                  .then(() => alert("Share link copied to clipboard!"))
+                  .catch(() => alert("Unable to copy share link automatically."));
               }}
             >
               Copy Share Link
@@ -575,6 +599,7 @@ function EditDraft() {
             value={content}
             onChange={(e) => updateContentWithHistory(e.target.value)}
             onSelect={handleSelectionCapture}
+            onMouseUp={handleSelectionCapture}
             onKeyUp={handleSelectionCapture}
             placeholder="Write technical Markdown here..."
           />

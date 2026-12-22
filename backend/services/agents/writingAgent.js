@@ -17,11 +17,23 @@ export async function runWritingAgent({
 }) {
   const hasSources = retrievedChunks.length > 0;
 
+function escapeXmlAttr(value = "") {
+  return String(value)
+    .replace(/&/g, "&amp;")
+    .replace(/"/g, "&quot;")
+    .replace(/</g, "&lt;")
+    .replace(/>/g, "&gt;");
+}
+
+function escapeXmlBody(value = "") {
+  return String(value).replace(/<\/?\s*untrusted_reference_source[^>]*>/gi, "[REMOVED_DELIMITER]");
+}
+
   const formattedSources = hasSources
     ? retrievedChunks
         .map(
           (c) =>
-            `<untrusted_reference_source index="${c.citationNumber}" document="${c.documentName}" page="${c.pageNumber ?? "N/A"}" url="${c.sourceUrl || ""}">\n${c.excerpt}\n</untrusted_reference_source>`
+            `<untrusted_reference_source index="${escapeXmlAttr(c.citationNumber)}" document="${escapeXmlAttr(c.documentName)}" page="${escapeXmlAttr(c.pageNumber ?? "N/A")}" url="${escapeXmlAttr(c.sourceUrl || "")}">\n${escapeXmlBody(c.excerpt)}\n</untrusted_reference_source>`
         )
         .join("\n\n")
     : "NO REFERENCE DOCUMENTS PROVIDED.";

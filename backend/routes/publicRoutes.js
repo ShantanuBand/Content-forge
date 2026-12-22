@@ -19,7 +19,7 @@ router.get("/articles/:slug", async (req, res, next) => {
 
     const article = await Draft.findOne({ shareSlug: slug, visibility: "public" })
       .select(
-        "title content topic articleType audience difficulty tone wordCount readingTimeMinutes verificationSummary providersUsed currentVersion createdAt updatedAt shareSlug"
+        "userId title content topic articleType audience difficulty tone wordCount readingTimeMinutes verificationSummary providersUsed currentVersion createdAt updatedAt shareSlug"
       )
       .lean();
 
@@ -28,15 +28,18 @@ router.get("/articles/:slug", async (req, res, next) => {
     }
 
     const [citations, codeValidations] = await Promise.all([
-      Citation.find({ articleId: article._id })
-        .select("citationNumber documentName pageNumber sourceUrl excerpt similarityScore verificationStatus")
+      Citation.find({ articleId: article._id, userId: article.userId })
+        .select("citationNumber documentName pageNumber sourceUrl verificationStatus")
         .sort({ citationNumber: 1 })
         .lean(),
-      CodeValidationResult.find({ articleId: article._id })
+      CodeValidationResult.find({ articleId: article._id, userId: article.userId })
         .select("blockIndex language status syntaxValid durationMs disclaimer")
         .sort({ blockIndex: 1 })
         .lean()
     ]);
+
+    // Do not expose internal userId on public response
+    delete article.userId;
 
     res.status(200).json({
       success: true,

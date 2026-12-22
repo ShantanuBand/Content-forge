@@ -12,7 +12,7 @@ const ts = require("typescript");
 
 const MAX_OUTPUT_BYTES = 16 * 1024; // 16 KB cap
 const DISCLAIMER =
-  "Runtime execution verifies only that the snippet ran without uncaught errors in an isolated sandbox; it does not prove full logical correctness.";
+  "Runtime execution verifies only that the snippet ran without uncaught errors in a restricted subprocess (NOT a microVM/container boundary); do not rely on it for hostile multi-tenant isolation. Disabled by default in production.";
 
 export const CODE_STATUS = {
   NOT_VALIDATED: "not_validated",
@@ -266,12 +266,18 @@ Module._load = function(request, parent, isMain) {
 
 // Scrub process capabilities
 try { Object.defineProperty(process, "env", { value: Object.freeze({}), writable: false }); } catch {}
+try { if (typeof process.getBuiltinModule === "function") process.getBuiltinModule = () => { throw new Error("Sandbox policy: getBuiltinModule is disabled"); }; } catch {}
 try { delete globalThis.fetch; } catch {}
 try { delete globalThis.WebSocket; } catch {}
 process.kill = () => { throw new Error("Sandbox policy: process.kill is disabled"); };
 process.dlopen = () => { throw new Error("Sandbox policy: native addons disabled"); };
 
-const script = new vm.Script(code, { filename: "snippet.js" });
+const script = new vm.Script(code, {
+  filename: "snippet.js",
+  importModuleDynamically: () => {
+    throw new Error("Sandbox policy: dynamic import() is disabled");
+  }
+});
 script.runInThisContext({ timeout: ${env.CODE_EXEC_TIMEOUT_MS} });
 `;
 
@@ -401,33 +407,50 @@ import builtins
 with open(${JSON.stringify(snippetPath)}, "r", encoding="utf-8") as _f:
     _user_code = _f.read()
 
-BLOCKED_MODULES = {
+# Apply POSIX resource limits where supported (Linux/macOS) before running user code
+try:
+    import resource as _res
+    _mem_bytes = ${Math.max(32, env.CODE_EXEC_MAX_MEMORY_MB)} * 1024 * 1024
+    _res.setrlimit(_res.RLIMIT_AS, (_mem_bytes, _mem_bytes))
+    _res.setrlimit(_res.RLIMIT_CPU, (${Math.max(1, Math.ceil((runtimeOptions.timeoutMs || env.CODE_EXEC_TIMEOUT_MS) / 1000))}, ${Math.max(1, Math.ceil((runtimeOptions.timeoutMs || env.CODE_EXEC_TIMEOUT_MS) / 1000))}))
+    _res.setrlimit(_res.RLIMIT_FSIZE, (0, 0))
+    if hasattr(_res, "RLIMIT_NPROC"):
+        _res.setrlimit(_res.RLIMIT_NPROC, (0, 0))
+    del _res
+except Exception:
+    pass
+
+_BLOCKED_MODULES = frozenset({
     "os", "sys", "subprocess", "socket", "http", "urllib", "requests",
     "shutil", "pathlib", "ctypes", "importlib", "multiprocessing",
     "threading", "pty", "tty", "fcntl", "resource", "signal", "webbrowser",
-    "tempfile", "io", "_io", "posix", "nt", "codecs", "pickle", "marshal",
+    "tempfile", "io", "_io", "posix", "nt", "_posixsubprocess", "_socket",
+    "_thread", "_signal", "gc", "codecs", "pickle", "marshal",
     "inspect", "pdb", "bdb", "mmap"
-}
+})
 
-_orig_import = builtins.__import__
-def _safe_import(name, globals=None, locals=None, fromlist=(), level=0):
-    root = name.split(".")[0]
-    if root in BLOCKED_MODULES:
-        raise ImportError(f"Sandbox policy: module '{name}' is blocked")
-    return _orig_import(name, globals, locals, fromlist, level)
+def _make_safe_import(_real_import, _blocked):
+    def _safe_import(name, globals=None, locals=None, fromlist=(), level=0):
+        root = name.split(".")[0]
+        if root in _blocked:
+            raise ImportError(f"Sandbox policy: module '{name}' is blocked")
+        return _real_import(name, globals, locals, fromlist, level)
+    return _safe_import
 
 def _blocked_open(*args, **kwargs):
     raise PermissionError("Sandbox policy: filesystem access via open() is disabled")
 
-builtins.__import__ = _safe_import
-builtins.open = _blocked_open
-
+_safe_import = _make_safe_import(builtins.__import__, _BLOCKED_MODULES)
 _safe_builtins = dict(vars(builtins))
 _safe_builtins["__import__"] = _safe_import
 _safe_builtins["open"] = _blocked_open
+builtins.__import__ = _safe_import
+builtins.open = _blocked_open
 
+_compiled = compile(_user_code, "snippet.py", "exec")
 _safe_globals = {"__name__": "__main__", "__builtins__": _safe_builtins}
-exec(compile(_user_code, "snippet.py", "exec"), _safe_globals, _safe_globals)
+del _make_safe_import, _BLOCKED_MODULES, _user_code, _f
+exec(_compiled, _safe_globals, _safe_globals)
 `;
 
     await Promise.all([

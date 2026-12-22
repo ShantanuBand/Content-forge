@@ -58,9 +58,14 @@ export function CodeBlock({ inline, className, children, ...props }) {
   const language = match ? match[1] : "code";
 
   const handleCopy = () => {
-    navigator.clipboard.writeText(rawCode);
-    setCopied(true);
-    setTimeout(() => setCopied(false), 2000);
+    navigator.clipboard?.writeText(rawCode)
+      .then(() => {
+        setCopied(true);
+        setTimeout(() => setCopied(false), 2000);
+      })
+      .catch(() => {
+        setCopied(false);
+      });
   };
 
   if (inline || (!rawCode.includes("\n") && !className)) {

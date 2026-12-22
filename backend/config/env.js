@@ -44,10 +44,7 @@ const envSchema = z.object({
   EMBEDDING_MODEL: z.string().default("Xenova/all-MiniLM-L6-v2"),
   EMBEDDING_DIMENSIONS: z.coerce.number().int().positive().default(384),
   AI_GENERATION_BUDGET_USD: z.coerce.number().nonnegative().default(0.5),
-  ENABLE_CODE_EXECUTION: z
-    .string()
-    .optional()
-    .transform((v) => v !== "false"),
+  ENABLE_CODE_EXECUTION: z.string().optional(),
   CODE_EXEC_TIMEOUT_MS: z.coerce.number().int().positive().default(3000),
   CODE_EXEC_MAX_MEMORY_MB: z.coerce.number().int().positive().default(64),
   PYTHON_EXECUTABLE: z.string().trim().optional(),
@@ -123,11 +120,17 @@ export function validateEnvConfig(rawEnv = process.env) {
     corsOriginsSet.add(data.RENDER_EXTERNAL_URL.replace(/\/+$/, ""));
   }
 
+  const enableCodeExec =
+    data.NODE_ENV === "production"
+      ? data.ENABLE_CODE_EXECUTION === "true"
+      : data.ENABLE_CODE_EXECUTION !== "false";
+
   return {
     ok: true,
     errors: [],
     env: {
       ...data,
+      ENABLE_CODE_EXECUTION: enableCodeExec,
       JWT_ACCESS_SECRET: data.JWT_ACCESS_SECRET || ephemeralAccess,
       JWT_REFRESH_SECRET: data.JWT_REFRESH_SECRET || ephemeralRefresh,
       USING_EPHEMERAL_JWT: !data.JWT_ACCESS_SECRET || !data.JWT_REFRESH_SECRET,

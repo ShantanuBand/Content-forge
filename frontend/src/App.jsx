@@ -13,6 +13,8 @@ const AuthPage = lazy(() => import("./pages/AuthPage"));
 const DraftDetail = lazy(() => import("./pages/DraftDetail"));
 const EditDraft = lazy(() => import("./pages/EditDraft"));
 const PublicArticle = lazy(() => import("./pages/PublicArticle"));
+const AnalyticsPage = lazy(() => import("./pages/AnalyticsPage"));
+const SecurityPage = lazy(() => import("./pages/SecurityPage"));
 
 function ProtectedRoute({ children }) {
   const { isAuthenticated, initializing } = useAuth();
@@ -96,6 +98,22 @@ function AppRoutes() {
             </ProtectedRoute>
           }
         />
+        <Route
+          path="/analytics"
+          element={
+            <ProtectedRoute>
+              <AnalyticsPage />
+            </ProtectedRoute>
+          }
+        />
+        <Route
+          path="/security"
+          element={
+            <ProtectedRoute>
+              <SecurityPage />
+            </ProtectedRoute>
+          }
+        />
         <Route path="*" element={<Navigate to="/" replace />} />
       </Routes>
     </Suspense>
@@ -103,13 +121,28 @@ function AppRoutes() {
 }
 
 export default function App() {
-  const [showLoader, setShowLoader] = useState(true);
+  const [showLoader, setShowLoader] = useState(() => {
+    try {
+      return sessionStorage.getItem("cf_loader_seen") !== "1";
+    } catch {
+      return false;
+    }
+  });
+
+  const handleLoaderComplete = () => {
+    setShowLoader(false);
+    try {
+      sessionStorage.setItem("cf_loader_seen", "1");
+    } catch {
+      // ignore storage errors
+    }
+  };
 
   return (
     <ThemeProvider>
       <AuthProvider>
         <div className="app-wrapper">
-          {showLoader && <EditorialLoader onComplete={() => setShowLoader(false)} />}
+          {showLoader && <EditorialLoader onComplete={handleLoaderComplete} />}
           <div className="page-content">
             <Navbar />
             <AppRoutes />

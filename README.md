@@ -176,9 +176,29 @@ Full interactive OpenAPI 3.0 documentation is served at `/api/docs` (JSON at `/a
 
 ---
 
-## Hosting Limitations & Production Notes
+## Audit & Operations Documentation
 
-- **Background Workers & Redis**: On free-tier PaaS (e.g., Render free web service) without Redis, ContentForge automatically runs an explicit `in-memory-fallback` worker (`GET /api/health` reports `queue.mode: "in-memory-fallback"`). Jobs in fallback mode are not durable across server restarts; connect `REDIS_URL` for durable BullMQ queues.
-- **Vector Search**: Atlas `$vectorSearch` requires an M10+ or Atlas Search index (`USE_ATLAS_VECTOR_SEARCH=true`). By default (`false`), ContentForge runs exact cosine + lexical hybrid scoring across the authenticated user's chunks in MongoDB, suitable for small-to-medium personal knowledge bases without extra infrastructure.
-- **Code Execution Sandbox**: Runtime execution uses hardened OS subprocesses (`node --experimental-permission` and `python -I -S`) with scrubbed environment variables, memory limits, and timeouts. For multi-tenant untrusted workloads at scale, isolate execution further in microVMs (Firecracker / gVisor) or set `ENABLE_CODE_EXECUTION=false` for syntax-only verification.
+- [`SECURITY_AUDIT_REPORT.md`](SECURITY_AUDIT_REPORT.md) — Secret exposure findings, OWASP hardening matrix, and `npm audit` summary.
+- [`SECRET_ROTATION_CHECKLIST.md`](SECRET_ROTATION_CHECKLIST.md) — Compromised credential rotation steps & `git-filter-repo` cleanup plan.
+- [`APPLICATION_AUDIT_REPORT.md`](APPLICATION_AUDIT_REPORT.md) — Architecture map, module statuses, and full REST API inventory.
+- [`BUG_FIX_REPORT.md`](BUG_FIX_REPORT.md) — Defect register (`BUG-101`–`BUG-116`), root causes, fixes, and regression results.
+- [`E2E_TEST_REPORT.md`](E2E_TEST_REPORT.md) — Automated Vitest (`46/46`) and live-browser E2E test evidence.
+- [`RAG_EVALUATION_REPORT.md`](RAG_EVALUATION_REPORT.md) — 52-question RAG evaluation metrics (`local/semantic-hash-384`), benchmark latency, and limitations.
+- [`DEPLOYMENT_GUIDE.md`](DEPLOYMENT_GUIDE.md) — Complete environment variable inventory, Docker, Atlas, and Render setup.
+- [`PRODUCTION_READINESS_CHECKLIST.md`](PRODUCTION_READINESS_CHECKLIST.md) — Verified items and remaining deployment blockers.
+
+---
+
+## Hosting Limitations, Security Controls & Known Notes
+
+- **Secret Prevention**: Activate the portable pre-commit secret scanner locally with `git config core.hooksPath .githooks` (pair with GitHub Secret Scanning & Push Protection; local hooks can be bypassed). Never commit `.env` files.
+- **GitHub Actions**: `.github/workflows/ci.yml` is strictly manual-only (`on: workflow_dispatch`).
+- **Authentication & Token Storage**: Access tokens live in memory only; refresh tokens use rotating `HttpOnly`, `SameSite=Lax`, `Secure` (prod) cookies with reuse detection — no JWTs are stored in `localStorage`.
+- **Legacy Draft Claiming**: `POST /api/drafts/claim-legacy` is restricted to `admin` accounts only (`403 FORBIDDEN` for standard users).
+- **Background Workers & Redis**: Without `REDIS_URL`, ContentForge runs an explicit `in-memory-fallback` worker (`GET /api/health` reports `queue.mode: "in-memory-fallback"`, `durable: false`). Jobs are not durable across restarts.
+- **Vector Search & Embeddings**: Without `OPENAI_API_KEY` or `GEMINI_API_KEY`, retrieval uses deterministic `local/semantic-hash-384` embeddings + hybrid scoring (`0.52` vector / `0.36` lexical / `0.12` title). Atlas `$vectorSearch` requires `USE_ATLAS_VECTOR_SEARCH=true` with a configured 384-dim index.
+- **Code Execution Sandbox**: `ENABLE_CODE_EXECUTION` **defaults to `false` in `NODE_ENV=production`** (including `Dockerfile` and `docker-compose.yml`), providing safe syntax-only validation on shared PaaS hosting like Render. Subprocess execution in dev/test is NOT a microVM/container isolation boundary.
 - **SSE Streaming**: Reverse proxies (Nginx/Cloudflare) must disable response buffering (`X-Accel-Buffering: no`, already set by the API).
+- **Health Probes**: `/api/health/live` (process liveness `200`), `/api/health` (combined `ok`/`degraded` status), `/api/health/ready` (`200` when MongoDB is connected, `503` otherwise).
+- **Known Missing Auth Features**: Password reset, email verification, and MFA are not implemented.
+- **Unresolved Breaking Dependency Upgrades**: See `SECURITY_AUDIT_REPORT.md` for `mongoose@9` (`mongodb` driver CVEs), `react-router-dom@7`, `cheerio`, and `swagger-jsdoc` notes.

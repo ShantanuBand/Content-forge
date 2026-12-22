@@ -20,7 +20,7 @@ export function requireAuth(req, _res, next) {
   }
 
   try {
-    const payload = jwt.verify(token, env.JWT_ACCESS_SECRET);
+    const payload = jwt.verify(token, env.JWT_ACCESS_SECRET, { algorithms: ["HS256"] });
     if (payload.type !== "access") {
       return next(new AppError("Invalid token type", 401, "INVALID_TOKEN"));
     }
@@ -46,7 +46,7 @@ export function optionalAuth(req, _res, next) {
   }
 
   try {
-    const payload = jwt.verify(token, env.JWT_ACCESS_SECRET);
+    const payload = jwt.verify(token, env.JWT_ACCESS_SECRET, { algorithms: ["HS256"] });
     if (payload.type === "access") {
       req.user = {
         id: payload.sub,

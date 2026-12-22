@@ -13,7 +13,7 @@ export const registerSchema = z.object({
 
 export const loginSchema = z.object({
   email: z.string().trim().email("Valid email is required").toLowerCase(),
-  password: z.string().min(1, "Password is required")
+  password: z.string().min(1, "Password is required").max(128, "Password too long")
 });
 
 export const preferencesSchema = z.object({

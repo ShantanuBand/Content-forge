@@ -34,6 +34,10 @@ export async function initializeQueues() {
       lazyConnect: true
     });
 
+    redisConnection.on("error", (err) => {
+      logger.warn({ err: err.message }, "Redis connection error event");
+    });
+
     await redisConnection.connect();
     await redisConnection.ping();
 
@@ -115,11 +119,14 @@ export async function enqueueDocumentProcessing(payload) {
 
 export async function enqueueGenerationJob(jobId, options = {}) {
   if (generationQueue && queueMode === "bullmq-redis") {
+    const queueJobId = options.startFromStage
+      ? `gen-${jobId}-retry-${options.startFromStage}-${Date.now()}`
+      : `gen-${jobId}-full`;
     await generationQueue.add(
       "run-generation",
       { jobId, options },
       {
-        jobId: `gen-${jobId}-${options.startFromStage || "full"}-${Date.now()}`,
+        jobId: queueJobId,
         attempts: 1,
         removeOnComplete: 100,
         removeOnFail: 100

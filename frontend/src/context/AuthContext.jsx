@@ -1,41 +1,62 @@
 /* eslint-disable react-refresh/only-export-components */
-import { createContext, useContext, useState, useEffect, useCallback } from "react";
-import { api, configureApiAuth } from "../services/api";
+import { createContext, useContext, useState, useEffect, useCallback, useRef } from "react";
+import { api, configureApiAuth, performTokenRefresh } from "../services/api";
 
 const AuthContext = createContext(null);
 
 export function AuthProvider({ children }) {
   const [user, setUser] = useState(null);
-  const [accessToken, setAccessToken] = useState(() => localStorage.getItem("cf_access_token"));
+  const [accessToken, setAccessToken] = useState(null);
   const [initializing, setInitializing] = useState(true);
+  const accessTokenRef = useRef(null);
+
+  const applyAccessToken = useCallback((tok) => {
+    accessTokenRef.current = tok || null;
+    setAccessToken(tok || null);
+  }, []);
 
   const clearSession = useCallback(() => {
+    // Remove any legacy tokens previously persisted in localStorage
     localStorage.removeItem("cf_access_token");
     localStorage.removeItem("cf_refresh_token");
+    accessTokenRef.current = null;
     setAccessToken(null);
     setUser(null);
   }, []);
 
   useEffect(() => {
     configureApiAuth({
-      getAccessToken: () => localStorage.getItem("cf_access_token"),
-      setAccessToken: (tok) => setAccessToken(tok),
+      getAccessToken: () => accessTokenRef.current,
+      setAccessToken: (tok, nextUser) => {
+        applyAccessToken(tok);
+        if (nextUser) setUser(nextUser);
+      },
       handleAuthExpired: clearSession
     });
+  }, [applyAccessToken, clearSession]);
+
+  // Synchronize logout across open browser tabs without storing tokens in localStorage
+  useEffect(() => {
+    const onStorage = (event) => {
+      if (event.key === "cf_logout_event") {
+        clearSession();
+      }
+    };
+    window.addEventListener("storage", onStorage);
+    return () => window.removeEventListener("storage", onStorage);
   }, [clearSession]);
 
   useEffect(() => {
     let mounted = true;
     async function hydrateUser() {
-      const token = localStorage.getItem("cf_access_token");
-      if (!token) {
-        if (mounted) setInitializing(false);
-        return;
-      }
       try {
-        const res = await api.get("/auth/me");
-        if (mounted && res.data?.user) {
-          setUser(res.data.user);
+        // Purge legacy localStorage tokens from older builds
+        localStorage.removeItem("cf_access_token");
+        localStorage.removeItem("cf_refresh_token");
+        const data = await performTokenRefresh();
+        if (mounted && data?.user) {
+          applyAccessToken(data.accessToken);
+          setUser(data.user);
         }
       } catch {
         if (mounted) clearSession();
@@ -47,38 +68,34 @@ export function AuthProvider({ children }) {
     return () => {
       mounted = false;
     };
-  }, [clearSession]);
+  }, [applyAccessToken, clearSession]);
 
   const login = async (email, password) => {
     const res = await api.post("/auth/login", { email, password });
-    localStorage.setItem("cf_access_token", res.data.accessToken);
-    if (res.data.refreshToken) {
-      localStorage.setItem("cf_refresh_token", res.data.refreshToken);
-    }
-    setAccessToken(res.data.accessToken);
+    applyAccessToken(res.data.accessToken);
     setUser(res.data.user);
     return res.data.user;
   };
 
   const register = async (name, email, password) => {
     const res = await api.post("/auth/register", { name, email, password });
-    localStorage.setItem("cf_access_token", res.data.accessToken);
-    if (res.data.refreshToken) {
-      localStorage.setItem("cf_refresh_token", res.data.refreshToken);
-    }
-    setAccessToken(res.data.accessToken);
+    applyAccessToken(res.data.accessToken);
     setUser(res.data.user);
     return res.data.user;
   };
 
   const logout = async () => {
     try {
-      const refreshToken = localStorage.getItem("cf_refresh_token");
-      await api.post("/auth/logout", refreshToken ? { refreshToken } : {});
+      await api.post("/auth/logout", {});
     } catch {
       // ignore network error on logout
     } finally {
       clearSession();
+      try {
+        localStorage.setItem("cf_logout_event", String(Date.now()));
+      } catch {
+        // ignore storage restrictions
+      }
     }
   };
 

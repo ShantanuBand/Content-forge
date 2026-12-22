@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useState, useEffect, useRef } from "react";
 import { useNavigate } from "react-router-dom";
 import { api } from "../services/api";
 import {
@@ -27,10 +27,21 @@ function getRelativeTime(dateString) {
   return `${diffInDays} ${diffInDays === 1 ? "day" : "days"} ago`;
 }
 
-export default function DraftList({ drafts = [], setDrafts }) {
+export default function DraftList({ drafts = [], setDrafts, totalCount = null }) {
   const navigate = useNavigate();
   const [searchQuery, setSearchQuery] = useState("");
   const [activeMenuId, setActiveMenuId] = useState(null);
+  const sectionRef = useRef(null);
+
+  useEffect(() => {
+    const handleOutsideClick = (event) => {
+      if (activeMenuId && sectionRef.current && !sectionRef.current.contains(event.target)) {
+        setActiveMenuId(null);
+      }
+    };
+    document.addEventListener("mousedown", handleOutsideClick);
+    return () => document.removeEventListener("mousedown", handleOutsideClick);
+  }, [activeMenuId]);
 
   const handleDelete = async (id, e) => {
     if (e) e.stopPropagation();
@@ -67,14 +78,14 @@ export default function DraftList({ drafts = [], setDrafts }) {
     .slice(0, 6);
 
   return (
-    <section className="drafts-section">
+    <section ref={sectionRef} className="drafts-section">
       <div className="drafts-header">
         <div className="drafts-title-group">
           <h2>Your Articles & Drafts</h2>
           <p>
             {safeDrafts.length === 0
               ? "Your saved technical articles and drafts."
-              : `Showing ${filteredDrafts.length} of ${safeDrafts.length} technical article${safeDrafts.length === 1 ? "" : "s"}.`}
+              : `Showing ${filteredDrafts.length} of ${totalCount ?? safeDrafts.length} technical article${(totalCount ?? safeDrafts.length) === 1 ? "" : "s"}.`}
           </p>
         </div>
 

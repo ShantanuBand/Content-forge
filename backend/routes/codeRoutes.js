@@ -7,6 +7,7 @@ import {
   validateMarkdownBlocks,
   suggestCodeFix,
   validateCodeSchema,
+  validateMarkdownSchema,
   suggestFixSchema
 } from "../controllers/codeController.js";
 
@@ -15,7 +16,7 @@ const router = express.Router();
 router.use(requireAuth);
 
 router.post("/validate", aiRateLimiter, validate(validateCodeSchema), validateCode);
-router.post("/validate-markdown", aiRateLimiter, validateMarkdownBlocks);
+router.post("/validate-markdown", aiRateLimiter, validate(validateMarkdownSchema), validateMarkdownBlocks);
 router.post("/suggest-fix", aiRateLimiter, validate(suggestFixSchema), suggestCodeFix);
 
 export default router;

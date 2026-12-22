@@ -126,13 +126,16 @@ async function fetchGeminiEmbedding(text) {
   if (!env.GEMINI_KEY || env.GEMINI_KEY.length < 10) return null;
   return withBoundedRetry(async () => {
     const res = await axios.post(
-      `https://generativelanguage.googleapis.com/v1beta/models/text-embedding-004:embedContent?key=${env.GEMINI_KEY}`,
+      "https://generativelanguage.googleapis.com/v1beta/models/text-embedding-004:embedContent",
       {
         model: "models/text-embedding-004",
         content: { parts: [{ text: text.slice(0, 8000) }] },
         outputDimensionality: DIMENSIONS
       },
-      { timeout: 8000 }
+      {
+        headers: { "x-goog-api-key": env.GEMINI_KEY },
+        timeout: 8000
+      }
     );
     const emb = res.data?.embedding?.values;
     if (Array.isArray(emb) && emb.length === DIMENSIONS) {

@@ -29,7 +29,14 @@ export default function WorkspaceDashboard() {
   const [topic, setTopic] = useState("");
 
   const [kbDocs, setKbDocs] = useState([]);
+  const [kbDocTotal, setKbDocTotal] = useState(0);
+  const [selectedDocIds, setSelectedDocIds] = useState([]);
+  const [articleType, setArticleType] = useState("guide");
+  const [difficulty, setDifficulty] = useState("intermediate");
+  const [tone, setTone] = useState("technical");
+  const [preferredProvider, setPreferredProvider] = useState("auto");
   const [drafts, setDrafts] = useState([]);
+  const [draftTotal, setDraftTotal] = useState(0);
   const [recentJobs, setRecentJobs] = useState([]);
 
   const [jobId, setJobId] = useState(null);
@@ -47,6 +54,7 @@ export default function WorkspaceDashboard() {
   const [savedDraftId, setSavedDraftId] = useState(null);
 
   const sseAbortRef = useRef(null);
+  const reconnectTimerRef = useRef(null);
   const lastEventIdRef = useRef(0);
 
   const loadDashboardData = async () => {
@@ -57,7 +65,9 @@ export default function WorkspaceDashboard() {
         api.get("/generations?limit=5")
       ]);
       setDrafts(draftRes.data?.drafts || []);
+      setDraftTotal(draftRes.data?.total ?? (draftRes.data?.drafts?.length || 0));
       setKbDocs(docRes.data?.documents || []);
+      setKbDocTotal(docRes.data?.total ?? (docRes.data?.documents?.length || 0));
       setRecentJobs(jobsRes.data?.jobs || []);
     } catch (err) {
       console.error("Dashboard load warning:", err);
@@ -68,6 +78,7 @@ export default function WorkspaceDashboard() {
     loadDashboardData();
     return () => {
       sseAbortRef.current?.abort();
+      if (reconnectTimerRef.current) clearTimeout(reconnectTimerRef.current);
     };
   }, []);
 
@@ -115,15 +126,20 @@ export default function WorkspaceDashboard() {
           if (eventId) lastEventIdRef.current = eventId;
           if (!dataLine) continue;
 
-          const event = JSON.parse(dataLine);
-          handleStreamEvent(event, targetJobId);
+          try {
+            const event = JSON.parse(dataLine);
+            handleStreamEvent(event, targetJobId);
+          } catch {
+            // Skip malformed SSE event frame rather than terminating stream
+          }
         }
       }
     } catch (err) {
       if (err.name === "AbortError") return;
       // Reconnect automatically after temporary interruption if job is still running
       if (attempt < 3) {
-        setTimeout(() => connectSseStream(targetJobId, attempt + 1), 1500);
+        if (reconnectTimerRef.current) clearTimeout(reconnectTimerRef.current);
+        reconnectTimerRef.current = setTimeout(() => connectSseStream(targetJobId, attempt + 1), 1500);
       } else {
         setJobError("Streaming connection interrupted. Checking final job status...");
         const jobRes = await api.get(`/generations/${targetJobId}`).catch(() => null);
@@ -231,12 +247,12 @@ export default function WorkspaceDashboard() {
 
       const res = await api.post("/generations/start", {
         topic: topic.trim(),
-        articleType: "guide",
+        articleType,
         audience: "software engineers",
-        difficulty: "intermediate",
-        tone: "technical",
-        selectedDocumentIds: [],
-        preferredProvider: "auto",
+        difficulty,
+        tone,
+        selectedDocumentIds: selectedDocIds,
+        preferredProvider,
         autoSaveDraft: false
       });
 
@@ -283,17 +299,24 @@ export default function WorkspaceDashboard() {
         title: titleToSave,
         content: contentToSave,
         topic,
-        articleType: "guide",
+        articleType,
         audience: "software engineers",
-        difficulty: "intermediate",
-        tone: "technical",
+        difficulty,
+        tone,
         generationJobId: aiData?.jobId || jobId || undefined,
         providersUsed: aiData?.providersUsed || [],
         verificationSummary: aiData?.verificationSummary || undefined,
-        citations: retrievedContext.length > 0 ? retrievedContext : (aiData?.citations || [])
+        citations: (retrievedContext.length > 0 ? retrievedContext : (aiData?.citations || []))
+          .filter((c) => c?.documentId && c?.chunkId)
+          .map((c, idx) => ({
+            citationNumber: c.citationNumber || idx + 1,
+            documentId: c.documentId,
+            chunkId: c.chunkId
+          }))
       });
 
       setDrafts((prev) => [res.data, ...prev].slice(0, 6));
+      setDraftTotal((prev) => prev + 1);
       setIsSaved(true);
       setSavedDraftId(res.data._id);
     } catch (err) {
@@ -314,9 +337,13 @@ export default function WorkspaceDashboard() {
       const state = j?.intermediateState || {};
       const content = state.finalMarkdown || j?.partialContent || "";
       const title = j?.partialTitle || state.outline?.proposedTitle || `Guide to ${j?.topic}`;
-      if (!content) return;
+      if (!content) {
+        setJobError(j?.errorMessage || `Pipeline run ended with status "${j?.status}" and no saved content.`);
+        return;
+      }
 
       const chunks = res.data.citations || state.retrievedChunks || [];
+      setJobError("");
       setJobId(j._id);
       setTopic(j.topic || "");
       setStages(j.stages || []);
@@ -339,8 +366,14 @@ export default function WorkspaceDashboard() {
       });
       window.scrollTo({ top: 380, behavior: "smooth" });
     } catch {
-      alert("Unable to load pipeline run details");
+      setJobError("Unable to load pipeline run details");
     }
+  };
+
+  const toggleSelectedDoc = (docId) => {
+    setSelectedDocIds((prev) =>
+      prev.includes(docId) ? prev.filter((id) => id !== docId) : [...prev, docId]
+    );
   };
 
   const isGenerating = ["queued", "running"].includes(jobStatus);
@@ -358,10 +391,10 @@ export default function WorkspaceDashboard() {
           </div>
           <div className="dashboard-kpi-strip" style={{ marginTop: 0 }}>
             <div className="mini-stat-pill">
-              <DatabaseIcon /> <span>{kbDocs.length} RAG Docs</span>
+              <DatabaseIcon /> <span>{kbDocTotal} RAG Docs</span>
             </div>
             <div className="mini-stat-pill">
-              <EditIcon /> <span>{drafts.length} Drafts</span>
+              <EditIcon /> <span>{draftTotal} Drafts</span>
             </div>
           </div>
         </div>
@@ -395,6 +428,89 @@ export default function WorkspaceDashboard() {
                 </>
               )}
             </button>
+          </div>
+
+          <div
+            style={{
+              display: "flex",
+              flexWrap: "wrap",
+              gap: "8px",
+              alignItems: "center",
+              marginTop: "12px"
+            }}
+          >
+            <select
+              className="mini-select"
+              value={articleType}
+              onChange={(e) => setArticleType(e.target.value)}
+              aria-label="Article type"
+            >
+              <option value="guide">Type: Guide</option>
+              <option value="tutorial">Type: Tutorial</option>
+              <option value="deep-dive">Type: Deep Dive</option>
+              <option value="architecture">Type: Architecture</option>
+              <option value="reference">Type: Reference</option>
+              <option value="overview">Type: Overview</option>
+            </select>
+            <select
+              className="mini-select"
+              value={difficulty}
+              onChange={(e) => setDifficulty(e.target.value)}
+              aria-label="Difficulty"
+            >
+              <option value="beginner">Level: Beginner</option>
+              <option value="intermediate">Level: Intermediate</option>
+              <option value="advanced">Level: Advanced</option>
+            </select>
+            <select
+              className="mini-select"
+              value={tone}
+              onChange={(e) => setTone(e.target.value)}
+              aria-label="Tone"
+            >
+              <option value="technical">Tone: Technical</option>
+              <option value="tutorial">Tone: Tutorial</option>
+              <option value="concise">Tone: Concise</option>
+              <option value="academic">Tone: Academic</option>
+              <option value="conversational">Tone: Conversational</option>
+            </select>
+            <select
+              className="mini-select"
+              value={preferredProvider}
+              onChange={(e) => setPreferredProvider(e.target.value)}
+              aria-label="AI Provider"
+            >
+              <option value="auto">Provider: Auto</option>
+              <option value="groq">Provider: Groq</option>
+              <option value="gemini">Provider: Gemini</option>
+              <option value="openai">Provider: OpenAI</option>
+            </select>
+            {kbDocs.length > 0 && (
+              <div style={{ display: "flex", flexWrap: "wrap", gap: "6px", alignItems: "center" }}>
+                <span className="muted-hint" style={{ fontSize: "12px" }}>
+                  Docs ({selectedDocIds.length || "all"}):
+                </span>
+                {kbDocs.slice(0, 6).map((doc) => {
+                  const selected = selectedDocIds.includes(doc._id);
+                  return (
+                    <button
+                      key={doc._id}
+                      type="button"
+                      className={`mini-action-btn ${selected ? "active" : ""}`}
+                      style={
+                        selected
+                          ? { borderColor: "#38bdf8", background: "rgba(56,189,248,0.16)" }
+                          : undefined
+                      }
+                      onClick={() => toggleSelectedDoc(doc._id)}
+                      title={`Toggle reference doc: ${doc.title}`}
+                    >
+                      {doc.title.length > 22 ? `${doc.title.slice(0, 20)}...` : doc.title}
+                    </button>
+                  );
+                })}
+              </div>
+            )}
           </div>
         </div>
       </section>
@@ -532,7 +648,7 @@ export default function WorkspaceDashboard() {
       )}
 
       {/* Saved Drafts Grid */}
-      <DraftList drafts={drafts} setDrafts={setDrafts} />
+      <DraftList drafts={drafts} setDrafts={setDrafts} totalCount={draftTotal} />
     </div>
   );
 }

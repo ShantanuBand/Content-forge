@@ -22,6 +22,16 @@ function getCookieOptions() {
   };
 }
 
+function getClearCookieOptions() {
+  const isProd = env.NODE_ENV === "production";
+  return {
+    httpOnly: true,
+    secure: isProd,
+    sameSite: "lax",
+    path: "/"
+  };
+}
+
 function getClientMeta(req) {
   return {
     userAgent: req.headers["user-agent"] || "",
@@ -79,7 +89,7 @@ export const logout = async (req, res, next) => {
   try {
     const rawRefresh = req.cookies?.cf_refresh_token || req.body?.refreshToken;
     await logoutSession(rawRefresh);
-    res.clearCookie("cf_refresh_token", { path: "/" });
+    res.clearCookie("cf_refresh_token", getClearCookieOptions());
     res.status(200).json({ success: true, message: "Logged out successfully" });
   } catch (err) {
     next(err);
@@ -89,7 +99,7 @@ export const logout = async (req, res, next) => {
 export const logoutAll = async (req, res, next) => {
   try {
     await logoutAllSessions(req.user.id);
-    res.clearCookie("cf_refresh_token", { path: "/" });
+    res.clearCookie("cf_refresh_token", getClearCookieOptions());
     res.status(200).json({ success: true, message: "All sessions revoked" });
   } catch (err) {
     next(err);
@@ -114,7 +124,8 @@ export const updatePreferences = async (req, res, next) => {
     if (!user) {
       return next(new AppError("User not found", 404, "USER_NOT_FOUND"));
     }
-    user.preferences = { ...user.preferences.toObject(), ...req.body };
+    const existingPrefs = user.preferences?.toObject ? user.preferences.toObject() : {};
+    user.preferences = { ...existingPrefs, ...req.body };
     await user.save();
     res.status(200).json({ success: true, user: user.toSafeJSON() });
   } catch (err) {

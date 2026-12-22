@@ -1,13 +1,59 @@
-node_modules
+# Dependencies
+node_modules/
+backend/node_modules/
+frontend/node_modules/
+
+# Environment files & secrets (NEVER commit!)
 .env
 .env.*
 *.env
 backend/.env
+backend/.env.*
+frontend/.env
+frontend/.env.*
 !.env.example
 !backend/.env.example
+!frontend/.env.example
+
+# Keys, certificates & credential files
+*.pem
+*.key
+*.p12
+*.pfx
+*.crt
+id_rsa*
+id_ed25519*
+credentials*.json
+service-account*.json
+*secret*.json
+
+# Local DB backups, logs, uploads & temp artifacts
+*.dump
+*.bak
+*.sqlite
+*.db
+*.log
+logs/
+uploads/
+tmp/
+temp/
+backend/tests/results/*.tmp
+
+# Build outputs & caches
+frontend/dist/
+dist/
+build/
+.vite/
+.eslintcache
+__pycache__/
+*.pyc
+
+# Local helper scripts
 Dockerfile.dev
 *.bat
 backend/run_cmd.js
 backend/test_ai_key.js
-frontend/dist
+
+# OS / editor artifacts
 .DS_Store
+Thumbs.db

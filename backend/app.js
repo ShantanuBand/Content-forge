@@ -45,16 +45,40 @@ app.use(
         styleSrc: ["'self'", "'unsafe-inline'", "https://fonts.googleapis.com"],
         fontSrc: ["'self'", "https://fonts.gstatic.com", "data:"],
         imgSrc: ["'self'", "data:", "blob:"],
-        connectSrc: ["'self'"]
+        connectSrc: ["'self'"],
+        objectSrc: ["'none'"],
+        baseUri: ["'self'"],
+        frameAncestors: ["'none'"]
       }
     },
     crossOriginEmbedderPolicy: false
   })
 );
 
+function isTrustedSameOriginHost(hostHeader = "") {
+  if (!hostHeader) return false;
+  const hostname = hostHeader.split(":")[0].toLowerCase();
+  if (hostname === "localhost" || hostname === "127.0.0.1") return true;
+  if (hostname.endsWith(".onrender.com")) return true;
+  if (env.RENDER_EXTERNAL_URL) {
+    try {
+      if (new URL(env.RENDER_EXTERNAL_URL).hostname.toLowerCase() === hostname) return true;
+    } catch {
+      // ignore invalid URL
+    }
+  }
+  return env.CORS_ORIGIN_LIST.some((origin) => {
+    try {
+      return new URL(origin).hostname.toLowerCase() === hostname;
+    } catch {
+      return false;
+    }
+  });
+}
+
 /**
  * Scoped API CORS middleware:
- * - Allows non-browser clients (no Origin header) and same-origin requests matching request Host.
+ * - Allows non-browser clients (no Origin header) and trusted same-origin requests.
  * - Allows explicitly allowlisted origins from CORS_ORIGINS and RENDER_EXTERNAL_URL.
  * - Rejects unauthorized cross-origin requests with HTTP 403 (never 500), and never blocks static assets.
  */
@@ -72,8 +96,9 @@ const apiCorsMiddleware = cors((req, callback) => {
   const normalizedOrigin = originHeader.replace(/\/+$/, "");
   const hostHeader = req.get("host");
   const proto = req.protocol || "http";
-  const sameOriginCurrent = hostHeader ? `${proto}://${hostHeader}` : "";
-  const sameOriginHttps = hostHeader ? `https://${hostHeader}` : "";
+  const trustedHost = isTrustedSameOriginHost(hostHeader);
+  const sameOriginCurrent = trustedHost && hostHeader ? `${proto}://${hostHeader}` : "";
+  const sameOriginHttps = trustedHost && hostHeader ? `https://${hostHeader}` : "";
 
   if (
     normalizedOrigin === sameOriginCurrent ||
@@ -127,12 +152,23 @@ const distDir = path.join(__dirname, "../frontend/dist");
 
 app.use(express.static(distDir));
 
-app.get("*", (req, res) => {
+app.get("*", (req, res, next) => {
   // Never serve index.html for missing JS/CSS/media files in /assets/
   if (req.path.startsWith("/assets/")) {
     return res.status(404).end();
   }
-  return res.sendFile(path.join(distDir, "index.html"));
+  return res.sendFile(path.join(distDir, "index.html"), (err) => {
+    if (err && !res.headersSent) {
+      if (err.code === "ENOENT") {
+        return res.status(503).json({
+          success: false,
+          code: "FRONTEND_NOT_BUILT",
+          message: "Frontend production bundle not found. Run 'npm run build' in frontend/."
+        });
+      }
+      return next(err);
+    }
+  });
 });
 
 // Centralized Error Handler

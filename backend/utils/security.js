@@ -11,6 +11,8 @@ export function sha256(value) {
  * Recursively strips MongoDB operator keys ($...) and dotted keys from user input
  * to mitigate NoSQL injection without breaking nested payloads.
  */
+const DANGEROUS_KEYS = new Set(["__proto__", "constructor", "prototype"]);
+
 export function sanitizeNoSql(value) {
   if (Array.isArray(value)) {
     return value.map((item) => sanitizeNoSql(item));
@@ -18,7 +20,7 @@ export function sanitizeNoSql(value) {
   if (value && typeof value === "object" && !(value instanceof Date)) {
     const clean = {};
     for (const [key, val] of Object.entries(value)) {
-      if (key.startsWith("$") || key.includes(".")) {
+      if (key.startsWith("$") || key.includes(".") || DANGEROUS_KEYS.has(key)) {
         continue;
       }
       clean[key] = sanitizeNoSql(val);
@@ -26,6 +28,25 @@ export function sanitizeNoSql(value) {
     return clean;
   }
   return value;
+}
+
+export function isSafeHttpUrl(rawUrl) {
+  if (!rawUrl || typeof rawUrl !== "string") return false;
+  try {
+    const parsed = new URL(rawUrl.trim());
+    return parsed.protocol === "http:" || parsed.protocol === "https:";
+  } catch {
+    return false;
+  }
+}
+
+export function escapeHtmlAttribute(input = "") {
+  return String(input)
+    .replace(/&/g, "&amp;")
+    .replace(/"/g, "&quot;")
+    .replace(/'/g, "&#39;")
+    .replace(/</g, "&lt;")
+    .replace(/>/g, "&gt;");
 }
 
 export function sanitizeNoSqlMiddleware(req, _res, next) {
@@ -107,7 +128,7 @@ export async function validateExternalUrl(rawUrl) {
     throw new Error("Credentials inside URLs are not permitted");
   }
 
-  const hostname = parsed.hostname.toLowerCase();
+  const hostname = parsed.hostname.toLowerCase().replace(/^\[|\]$/g, "");
   if (
     hostname === "localhost" ||
     hostname.endsWith(".localhost") ||

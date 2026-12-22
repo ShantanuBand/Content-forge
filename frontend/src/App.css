@@ -3167,7 +3167,10 @@
   }
   .orion-nav-pills {
     width: 100%;
-    overflow-x: auto;
+    flex-wrap: wrap;
+    justify-content: center;
+    border-radius: 18px;
+    overflow-x: visible;
   }
 }
 

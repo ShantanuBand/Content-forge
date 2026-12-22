@@ -4,6 +4,9 @@ import Draft from "../models/Draft.js";
 import ArticleVersion from "../models/ArticleVersion.js";
 import Citation from "../models/Citation.js";
 import CodeValidationResult from "../models/CodeValidationResult.js";
+import Document from "../models/Document.js";
+import DocumentChunk from "../models/DocumentChunk.js";
+import GenerationJob from "../models/GenerationJob.js";
 import { AppError } from "../middleware/errorHandler.js";
 import { computeLineDiff, createVersionSnapshot } from "../services/versionService.js";
 import { claimLegacyDraftsForUser } from "../services/migrationService.js";
@@ -86,10 +89,21 @@ export const getDraftById = async (req, res, next) => {
       ArticleVersion.countDocuments({ articleId: draft._id })
     ]);
 
-    if (citations.length === 0 && draft.generationJobId) {
-      citations = await Citation.find({ jobId: draft.generationJobId })
+    if (citations.length === 0 && draft.generationJobId && draft.userId) {
+      citations = await Citation.find({ jobId: draft.generationJobId, userId: draft.userId })
         .sort({ citationNumber: 1 })
         .lean();
+    }
+
+    // Never expose private uploaded document excerpts to non-owners viewing a public article
+    if (!isOwner) {
+      citations = citations.map((c) => ({
+        citationNumber: c.citationNumber,
+        documentName: c.documentName,
+        pageNumber: c.pageNumber,
+        sourceUrl: c.sourceUrl || "",
+        verificationStatus: c.verificationStatus
+      }));
     }
 
     res.status(200).json({
@@ -125,6 +139,59 @@ export const createDraft = async (req, res, next) => {
     const shareSlug =
       visibility === "public" ? crypto.randomBytes(8).toString("hex") : undefined;
 
+    let verifiedJobId = null;
+    if (generationJobId) {
+      if (!isValidObjectId(generationJobId)) {
+        return next(new AppError("Invalid generationJobId format", 400, "INVALID_ID"));
+      }
+      const ownedJob = await GenerationJob.findById(generationJobId).select("userId").lean();
+      if (ownedJob) {
+        if (ownedJob.userId.toString() !== req.user.id) {
+          return next(new AppError("You do not have permission to link this generation job", 403, "FORBIDDEN"));
+        }
+        verifiedJobId = ownedJob._id;
+      }
+    }
+
+    // Verify any explicitly supplied citation references belong strictly to the authenticated user
+    let verifiedCitationsToInsert = [];
+    if (!verifiedJobId && Array.isArray(inputCitations) && inputCitations.length > 0) {
+      const validPairs = inputCitations.filter(
+        (c) => c && isValidObjectId(c.documentId) && isValidObjectId(c.chunkId)
+      );
+      if (validPairs.length > 0) {
+        const chunkIds = validPairs.map((c) => new mongoose.Types.ObjectId(c.chunkId));
+        const docIds = validPairs.map((c) => new mongoose.Types.ObjectId(c.documentId));
+        const [ownedChunks, ownedDocs] = await Promise.all([
+          DocumentChunk.find({ _id: { $in: chunkIds }, userId: req.user.id }).lean(),
+          Document.find({ _id: { $in: docIds }, userId: req.user.id }).select("_id title sourceUrl").lean()
+        ]);
+        const chunkMap = new Map(ownedChunks.map((ch) => [ch._id.toString(), ch]));
+        const docMap = new Map(ownedDocs.map((d) => [d._id.toString(), d]));
+
+        for (let idx = 0; idx < validPairs.length; idx += 1) {
+          const ref = validPairs[idx];
+          const ch = chunkMap.get(String(ref.chunkId));
+          const doc = docMap.get(String(ref.documentId));
+          if (!ch || !doc || ch.documentId.toString() !== doc._id.toString()) {
+            return next(new AppError("Referenced citation source not found or unauthorized", 403, "FORBIDDEN"));
+          }
+          verifiedCitationsToInsert.push({
+            userId: req.user.id,
+            citationNumber: ref.citationNumber || idx + 1,
+            documentId: doc._id,
+            documentName: doc.title,
+            chunkId: ch._id,
+            pageNumber: ch.pageNumber ?? null,
+            sourceUrl: doc.sourceUrl || "",
+            excerpt: ch.content,
+            similarityScore: 0,
+            verificationStatus: "verified"
+          });
+        }
+      }
+    }
+
     const draft = await Draft.create({
       userId: req.user.id,
       title: title.trim(),
@@ -136,7 +203,7 @@ export const createDraft = async (req, res, next) => {
       tone: tone || "technical",
       visibility: visibility || "private",
       ...(shareSlug ? { shareSlug } : {}),
-      generationJobId: isValidObjectId(generationJobId) ? generationJobId : null,
+      generationJobId: verifiedJobId,
       providersUsed: Array.isArray(providersUsed) ? providersUsed : [],
       verificationSummary: verificationSummary || undefined,
       currentVersion: 1
@@ -148,47 +215,33 @@ export const createDraft = async (req, res, next) => {
       versionNumber: 1,
       title: draft.title,
       content: draft.content,
-      summary: generationJobId ? "Generated by multi-agent AI pipeline" : "Initial draft created",
-      authorType: generationJobId ? "ai" : "user",
+      summary: verifiedJobId ? "Generated by multi-agent AI pipeline" : "Initial draft created",
+      authorType: verifiedJobId ? "ai" : "user",
       checkpointName: "Initial Version"
     });
 
     let linkedCitationCount = 0;
-    if (generationJobId && isValidObjectId(generationJobId)) {
+    if (verifiedJobId) {
       const [citRes] = await Promise.all([
         Citation.updateMany(
-          { jobId: generationJobId, userId: req.user.id },
+          { jobId: verifiedJobId, userId: req.user.id },
           { $set: { articleId: draft._id } }
         ),
         CodeValidationResult.updateMany(
-          { jobId: generationJobId, userId: req.user.id },
+          { jobId: verifiedJobId, userId: req.user.id },
           { $set: { articleId: draft._id } }
         )
       ]);
       linkedCitationCount = citRes?.modifiedCount || citRes?.matchedCount || 0;
     }
 
-    if (linkedCitationCount === 0 && Array.isArray(inputCitations) && inputCitations.length > 0) {
-      const validCitations = inputCitations
-        .filter((c) => c && c.documentId && c.chunkId)
-        .map((c, idx) => ({
-          articleId: draft._id,
-          userId: req.user.id,
-          citationNumber: c.citationNumber || idx + 1,
-          documentId: c.documentId,
-          documentName: c.documentName || "Source",
-          chunkId: c.chunkId,
-          pageNumber: c.pageNumber ?? null,
-          sourceUrl: c.sourceUrl || "",
-          excerpt: c.excerpt || "",
-          similarityScore: c.similarityScore || 0
-        }));
-      if (validCitations.length > 0) {
-        await Citation.insertMany(validCitations);
-      }
+    if (linkedCitationCount === 0 && verifiedCitationsToInsert.length > 0) {
+      await Citation.insertMany(
+        verifiedCitationsToInsert.map((c) => ({ ...c, articleId: draft._id }))
+      );
     }
 
-    if (Array.isArray(inputCodeValidations) && inputCodeValidations.length > 0 && !generationJobId) {
+    if (Array.isArray(inputCodeValidations) && inputCodeValidations.length > 0 && !verifiedJobId) {
       const docs = inputCodeValidations.map((cv, idx) => ({
         articleId: draft._id,
         userId: req.user.id,
@@ -383,10 +436,12 @@ export const getArticleVersions = async (req, res, next) => {
 export const compareArticleVersions = async (req, res, next) => {
   try {
     const { id } = req.params;
-    const fromNum = parseInt(req.query.from, 10);
-    const toNum = parseInt(req.query.to, 10);
+    const fromRaw = String(req.query.from || "");
+    const toRaw = String(req.query.to || "");
+    const fromNum = /^\d+$/.test(fromRaw) ? parseInt(fromRaw, 10) : NaN;
+    const toNum = /^\d+$/.test(toRaw) ? parseInt(toRaw, 10) : NaN;
 
-    if (!isValidObjectId(id) || Number.isNaN(fromNum) || Number.isNaN(toNum)) {
+    if (!isValidObjectId(id) || Number.isNaN(fromNum) || Number.isNaN(toNum) || fromNum < 1 || toNum < 1) {
       return next(new AppError("Invalid article ID or version numbers", 400, "INVALID_PARAMS"));
     }
 
@@ -491,6 +546,11 @@ export const restoreArticleVersion = async (req, res, next) => {
 
 export const claimLegacyDrafts = async (req, res, next) => {
   try {
+    if (req.user?.role !== "admin") {
+      return next(
+        new AppError("Only administrators can claim legacy unowned drafts", 403, "FORBIDDEN")
+      );
+    }
     const claimedCount = await claimLegacyDraftsForUser(req.user.id);
     res.status(200).json({
       success: true,

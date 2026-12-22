@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useEffect, useState, useCallback } from "react";
 import { useNavigate } from "react-router-dom";
 import { api } from "../services/api";
 import {
@@ -15,33 +15,48 @@ import {
 export default function DraftsPage() {
   const navigate = useNavigate();
   const [drafts, setDrafts] = useState([]);
+  const [totalDrafts, setTotalDrafts] = useState(0);
+  const [page, setPage] = useState(1);
+  const [totalPages, setTotalPages] = useState(1);
   const [search, setSearch] = useState("");
+  const [debouncedSearch, setDebouncedSearch] = useState("");
   const [visibility, setVisibility] = useState("");
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
 
-  const loadDrafts = async () => {
+  useEffect(() => {
+    const timer = setTimeout(() => {
+      setDebouncedSearch(search.trim());
+      setPage(1);
+    }, 250);
+    return () => clearTimeout(timer);
+  }, [search]);
+
+  const loadDrafts = useCallback(async () => {
     try {
       setLoading(true);
       const res = await api.get("/drafts", {
         params: {
-          limit: 50,
-          ...(search.trim() ? { search: search.trim() } : {}),
+          page,
+          limit: 12,
+          ...(debouncedSearch ? { search: debouncedSearch } : {}),
           ...(visibility ? { visibility } : {})
         }
       });
       setDrafts(res.data?.drafts || []);
+      setTotalDrafts(res.data?.total ?? (res.data?.drafts?.length || 0));
+      setTotalPages(res.data?.totalPages || 1);
       setError("");
     } catch (err) {
       setError(err.response?.data?.message || "Failed to load drafts");
     } finally {
       setLoading(false);
     }
-  };
+  }, [page, debouncedSearch, visibility]);
 
   useEffect(() => {
     loadDrafts();
-  }, [search, visibility]);
+  }, [loadDrafts]);
 
   const handleDelete = async (id, e) => {
     e.stopPropagation();
@@ -59,7 +74,7 @@ export default function DraftsPage() {
       <div className="page-header-bar">
         <div>
           <h1 className="page-title">
-            <FileTextIcon /> Articles &amp; Drafts ({drafts.length})
+            <FileTextIcon /> Articles &amp; Drafts ({totalDrafts})
           </h1>
           <p className="page-subtitle">
             Open, edit, compare versions, or export any saved technical article.
@@ -89,7 +104,10 @@ export default function DraftsPage() {
           <select
             className="mini-select"
             value={visibility}
-            onChange={(e) => setVisibility(e.target.value)}
+            onChange={(e) => {
+              setVisibility(e.target.value);
+              setPage(1);
+            }}
             aria-label="Filter by visibility"
           >
             <option value="">All Visibility</option>
@@ -176,6 +194,30 @@ export default function DraftsPage() {
                 </div>
               </div>
             ))}
+          </div>
+        )}
+
+        {totalPages > 1 && (
+          <div style={{ display: "flex", justifyContent: "center", alignItems: "center", gap: "12px", marginTop: "20px" }}>
+            <button
+              type="button"
+              className="secondary-btn"
+              disabled={page <= 1}
+              onClick={() => setPage((p) => Math.max(1, p - 1))}
+            >
+              Previous
+            </button>
+            <span className="muted-hint">
+              Page {page} of {totalPages}
+            </span>
+            <button
+              type="button"
+              className="secondary-btn"
+              disabled={page >= totalPages}
+              onClick={() => setPage((p) => Math.min(totalPages, p + 1))}
+            >
+              Next
+            </button>
           </div>
         )}
       </div>

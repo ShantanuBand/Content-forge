@@ -4,7 +4,7 @@ import { Document as DocxDocument, Packer, Paragraph, HeadingLevel, TextRun } fr
 import Draft from "../models/Draft.js";
 import Citation from "../models/Citation.js";
 import { AppError } from "../middleware/errorHandler.js";
-import { sanitizeHtml } from "../utils/security.js";
+import { sanitizeHtml, escapeHtmlAttribute, isSafeHttpUrl } from "../utils/security.js";
 
 function sanitizeFilename(title = "article") {
   return (
@@ -39,7 +39,7 @@ function markdownToSimpleHtml(title, content, citations = []) {
     if (line.startsWith("```")) {
       if (!inCode) {
         inCode = true;
-        codeLang = sanitizeHtml(line.slice(3).trim());
+        codeLang = escapeHtmlAttribute(sanitizeHtml(line.slice(3).trim()));
         codeLines = [];
       } else {
         inCode = false;
@@ -85,7 +85,7 @@ function markdownToSimpleHtml(title, content, citations = []) {
             (c) =>
               `<li><strong>[${c.citationNumber}]</strong> ${sanitizeHtml(c.documentName)}${
                 c.pageNumber ? ` (p. ${c.pageNumber})` : ""
-              }${c.sourceUrl ? ` &mdash; ${sanitizeHtml(c.sourceUrl)}` : ""}</li>`
+              }${c.sourceUrl && isSafeHttpUrl(c.sourceUrl) ? ` &mdash; <a href="${escapeHtmlAttribute(c.sourceUrl)}" rel="noopener noreferrer">${sanitizeHtml(c.sourceUrl)}</a>` : ""}</li>`
           )
           .join("")}</ol></section>`
       : "";
@@ -239,12 +239,29 @@ export const exportArticle = async (req, res, next) => {
       res.setHeader("Content-Disposition", `attachment; filename="${baseName}.pdf"`);
 
       const pdf = new PDFDocument({ margin: 50 });
+      pdf.on("error", (pdfErr) => {
+        if (!res.headersSent) {
+          next(pdfErr);
+        } else {
+          res.end();
+        }
+      });
       pdf.pipe(res);
 
       pdf.fontSize(20).font("Helvetica-Bold").text(article.title, { align: "left" });
       pdf.moveDown();
 
+      let inPdfCodeBlock = false;
       for (const line of article.content.split(/\r?\n/)) {
+        if (line.startsWith("```")) {
+          inPdfCodeBlock = !inPdfCodeBlock;
+          pdf.moveDown(0.2);
+          continue;
+        }
+        if (inPdfCodeBlock) {
+          pdf.font("Courier").fontSize(9.5).text(line || " ");
+          continue;
+        }
         if (line.startsWith("# ")) {
           pdf.moveDown(0.5);
           pdf.fontSize(16).font("Helvetica-Bold").text(line.slice(2));
@@ -256,8 +273,6 @@ export const exportArticle = async (req, res, next) => {
         } else if (line.startsWith("### ")) {
           pdf.moveDown(0.3);
           pdf.fontSize(12).font("Helvetica-Bold").text(line.slice(4));
-        } else if (line.startsWith("```")) {
-          pdf.font("Courier").fontSize(9.5);
         } else {
           pdf.font("Helvetica").fontSize(11).text(line || " ");
         }

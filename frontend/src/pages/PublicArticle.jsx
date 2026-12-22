@@ -48,6 +48,32 @@ export default function PublicArticle() {
         <div className="result-body">
           <MarkdownRenderer content={article.content} />
         </div>
+
+        {article.citations?.length > 0 && (
+          <div className="rag-context-panel" style={{ marginTop: "24px" }}>
+            <div className="rag-context-header">
+              <div className="rag-context-title">
+                <span>Cited Reference Sources</span>
+              </div>
+              <span className="rag-context-badge">{article.citations.length} source{article.citations.length > 1 ? "s" : ""}</span>
+            </div>
+            <div className="rag-context-grid">
+              {article.citations.map((cit, idx) => (
+                <div key={`${cit.citationNumber}-${idx}`} className="rag-context-item">
+                  <div className="rag-context-item-top">
+                    <strong>[{cit.citationNumber}] {cit.documentName}</strong>
+                    {cit.pageNumber && <span className="muted-hint">p. {cit.pageNumber}</span>}
+                  </div>
+                  {cit.sourceUrl && /^https?:\/\//i.test(cit.sourceUrl) && (
+                    <a href={cit.sourceUrl} target="_blank" rel="noopener noreferrer" className="muted-hint">
+                      {cit.sourceUrl}
+                    </a>
+                  )}
+                </div>
+              ))}
+            </div>
+          </div>
+        )}
       </div>
     </div>
   );

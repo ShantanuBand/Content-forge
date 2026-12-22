@@ -39,9 +39,13 @@ export default function SecurityPage() {
 
   const revokeAll = async () => {
     if (!window.confirm("Log out from all active devices and revoke all refresh tokens?")) return;
-    await api.post("/auth/logout-all");
-    await logout();
-    navigate("/auth");
+    try {
+      await api.post("/auth/logout-all");
+      await logout();
+      navigate("/auth");
+    } catch (err) {
+      setError(err.response?.data?.message || "Failed to revoke all sessions");
+    }
   };
 
   const claimLegacy = async () => {
@@ -65,9 +69,11 @@ export default function SecurityPage() {
           </p>
         </div>
         <div style={{ display: "flex", gap: "10px" }}>
-          <button type="button" className="secondary-btn" onClick={claimLegacy}>
-            Claim Legacy Drafts
-          </button>
+          {user?.role === "admin" && (
+            <button type="button" className="secondary-btn" onClick={claimLegacy}>
+              Claim Legacy Drafts
+            </button>
+          )}
           <button type="button" className="danger-outline-btn" onClick={revokeAll}>
             Revoke All Sessions
           </button>

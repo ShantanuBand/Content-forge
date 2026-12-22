@@ -34,7 +34,16 @@ export async function runCodeValidationAgent({
           .replace(/^```[a-zA-Z0-9_+-]*\r?\n/, "")
           .replace(/\r?\n```$/, "")
           .trim();
-        totalAiUsage = aiRes;
+        if (!totalAiUsage) {
+          totalAiUsage = { ...aiRes };
+        } else {
+          totalAiUsage.promptTokens = (totalAiUsage.promptTokens || 0) + (aiRes.promptTokens || 0);
+          totalAiUsage.completionTokens = (totalAiUsage.completionTokens || 0) + (aiRes.completionTokens || 0);
+          totalAiUsage.totalTokens = (totalAiUsage.totalTokens || 0) + (aiRes.totalTokens || 0);
+          totalAiUsage.estimatedCostUsd = Number(
+            ((totalAiUsage.estimatedCostUsd || 0) + (aiRes.estimatedCostUsd || 0)).toFixed(6)
+          );
+        }
       } catch {
         // Non-fatal if fix suggestion fails
       }

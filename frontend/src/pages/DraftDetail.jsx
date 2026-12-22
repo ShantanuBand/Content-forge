@@ -76,8 +76,17 @@ export default function DraftDetail() {
       a.click();
       a.remove();
       URL.revokeObjectURL(url);
-    } catch {
-      alert(`Export failed for ${format}`);
+    } catch (err) {
+      let msg = `Export failed for ${format}`;
+      if (err.response?.data instanceof Blob) {
+        try {
+          const parsed = JSON.parse(await err.response.data.text());
+          if (parsed?.message) msg = parsed.message;
+        } catch {
+          // keep fallback message
+        }
+      }
+      setError(msg);
     }
   };
 
@@ -141,8 +150,10 @@ export default function DraftDetail() {
                   type="button"
                   className="mini-action-btn"
                   onClick={() => {
-                    navigator.clipboard.writeText(`${window.location.origin}/share/${draft.shareSlug}`);
-                    alert("Share link copied!");
+                    navigator.clipboard
+                      ?.writeText(`${window.location.origin}/share/${draft.shareSlug}`)
+                      .then(() => alert("Share link copied!"))
+                      .catch(() => alert("Unable to copy share link automatically."));
                   }}
                 >
                   Copy Share Link
@@ -190,9 +201,48 @@ export default function DraftDetail() {
                 <div key={chunk.chunkId || idx} className="rag-context-item">
                   <div className="rag-context-item-top">
                     <strong>{chunk.documentName}</strong>
-                    {chunk.pageNumber && <span className="muted-hint">p. {chunk.pageNumber}</span>}
+                    <div style={{ display: "flex", gap: "8px", alignItems: "center" }}>
+                      {chunk.verificationStatus && chunk.verificationStatus !== "verified" && (
+                        <span className="status-chip status-failed">
+                          {chunk.verificationStatus.replace(/_/g, " ")}
+                        </span>
+                      )}
+                      {chunk.pageNumber && <span className="muted-hint">p. {chunk.pageNumber}</span>}
+                    </div>
                   </div>
+                  {chunk.sourceUrl && /^https?:\/\//i.test(chunk.sourceUrl) && (
+                    <a href={chunk.sourceUrl} target="_blank" rel="noopener noreferrer" className="muted-hint">
+                      {chunk.sourceUrl}
+                    </a>
+                  )}
                   <p className="rag-context-excerpt">{chunk.excerpt}</p>
+                </div>
+              ))}
+            </div>
+          </div>
+        )}
+
+        {draft.codeValidations?.length > 0 && (
+          <div className="rag-context-panel" style={{ marginBottom: "22px" }}>
+            <div className="rag-context-header">
+              <div className="rag-context-title">
+                <span>Automated Code Validation</span>
+              </div>
+              <span className="rag-context-badge">
+                {draft.codeValidations.length} block{draft.codeValidations.length > 1 ? "s" : ""}
+              </span>
+            </div>
+            <div className="rag-context-grid">
+              {draft.codeValidations.map((cv, idx) => (
+                <div key={cv._id || idx} className="rag-context-item">
+                  <div className="rag-context-item-top">
+                    <strong>Block #{(cv.blockIndex ?? idx) + 1} · {cv.language}</strong>
+                    <span className={`status-chip status-${cv.status === "execution_passed" || cv.status === "syntax_valid" ? "ready" : "failed"}`}>
+                      {String(cv.status || "").replace(/_/g, " ")}
+                    </span>
+                  </div>
+                  {cv.stdout && <pre className="sandbox-output stdout-box">{cv.stdout}</pre>}
+                  {cv.errorMessage && <pre className="sandbox-output stderr-box">{cv.errorMessage}</pre>}
                 </div>
               ))}
             </div>

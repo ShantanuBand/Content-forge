@@ -2,14 +2,45 @@ node_modules
 backend/node_modules
 frontend/node_modules
 frontend/dist
+dist
+build
 .git
+.github
+.githooks
+
+# Secrets & environment files
 .env
 .env.*
 *.env
 backend/.env
+backend/.env.*
 frontend/.env
+frontend/.env.*
 !.env.example
 !backend/.env.example
+!frontend/.env.example
+
+# Keys, certs & credential files
+*.pem
+*.key
+*.p12
+*.pfx
+*.crt
+credentials*.json
+service-account*.json
+
+# Logs, backups, tests & local artifacts
 *.log
+logs
+*.dump
+*.bak
+*.sqlite
+*.db
+*.bat
+uploads
+tmp
+backend/tests
 backend/run_cmd.js
 backend/test_ai_key.js
+docker-compose.yml
+*.md

@@ -1,4 +1,4 @@
-import { useState, useEffect, useRef } from "react";
+import { useState, useEffect, useRef, useCallback } from "react";
 import { api } from "../services/api";
 import {
   DatabaseIcon,
@@ -17,6 +17,8 @@ export default function KnowledgeBase() {
   const [urlInput, setUrlInput] = useState("");
   const [urlTitle, setUrlTitle] = useState("");
   const [searchQuery, setSearchQuery] = useState("");
+  const [debouncedSearch, setDebouncedSearch] = useState("");
+  const [totalDocs, setTotalDocs] = useState(0);
   const [semanticQuery, setSemanticQuery] = useState("");
   const [semanticResults, setSemanticResults] = useState(null);
   const [searchingSemantic, setSearchingSemantic] = useState(false);
@@ -25,22 +27,31 @@ export default function KnowledgeBase() {
   const [statusMessage, setStatusMessage] = useState("");
   const fileInputRef = useRef(null);
 
-  const fetchDocuments = async () => {
+  useEffect(() => {
+    const timer = setTimeout(() => setDebouncedSearch(searchQuery.trim()), 250);
+    return () => clearTimeout(timer);
+  }, [searchQuery]);
+
+  const fetchDocuments = useCallback(async () => {
     try {
       const res = await api.get("/documents", {
-        params: searchQuery ? { search: searchQuery } : {}
+        params: {
+          limit: 50,
+          ...(debouncedSearch ? { search: debouncedSearch } : {})
+        }
       });
       setDocuments(res.data.documents || []);
+      setTotalDocs(res.data.total ?? (res.data.documents?.length || 0));
     } catch (err) {
       setError(err.response?.data?.message || "Failed to load documents");
     } finally {
       setLoading(false);
     }
-  };
+  }, [debouncedSearch]);
 
   useEffect(() => {
     fetchDocuments();
-  }, [searchQuery]);
+  }, [fetchDocuments]);
 
   // Poll while any document is pending or processing
   useEffect(() => {
@@ -48,24 +59,39 @@ export default function KnowledgeBase() {
     if (!hasPending) return;
     const timer = setInterval(fetchDocuments, 2500);
     return () => clearInterval(timer);
-  }, [documents]);
+  }, [documents, fetchDocuments]);
 
   const handleFiles = async (fileList) => {
-    const file = fileList?.[0];
-    if (!file) return;
+    const files = Array.from(fileList || []);
+    if (files.length === 0) return;
     setError("");
     setStatusMessage("");
 
-    const formData = new FormData();
-    formData.append("file", file);
-    formData.append("title", file.name);
+    const maxBytes = 10 * 1024 * 1024;
+    const oversized = files.find((f) => f.size > maxBytes);
+    if (oversized) {
+      setError(`"${oversized.name}" exceeds the 10 MB upload limit.`);
+      if (fileInputRef.current) fileInputRef.current.value = "";
+      return;
+    }
 
     try {
       setUploading(true);
-      await api.post("/documents/upload?wait=true", formData, {
-        headers: { "Content-Type": "multipart/form-data" }
-      });
-      setStatusMessage(`Uploaded and indexed "${file.name}" successfully.`);
+      const uploadedNames = [];
+      for (const file of files) {
+        const formData = new FormData();
+        formData.append("file", file);
+        formData.append("title", file.name);
+        await api.post("/documents/upload?wait=true", formData, {
+          headers: { "Content-Type": "multipart/form-data" }
+        });
+        uploadedNames.push(file.name);
+      }
+      setStatusMessage(
+        uploadedNames.length === 1
+          ? `Uploaded and indexed "${uploadedNames[0]}" successfully.`
+          : `Uploaded and indexed ${uploadedNames.length} documents successfully.`
+      );
       await fetchDocuments();
     } catch (err) {
       setError(err.response?.data?.message || "Document upload failed");
@@ -104,6 +130,12 @@ export default function KnowledgeBase() {
     try {
       await api.delete(`/documents/${id}`);
       setDocuments((prev) => prev.filter((d) => d._id !== id));
+      setTotalDocs((prev) => Math.max(0, prev - 1));
+      setSemanticResults((prev) =>
+        prev
+          ? { ...prev, chunks: (prev.chunks || []).filter((c) => c.documentId !== id) }
+          : null
+      );
     } catch (err) {
       setError(err.response?.data?.message || "Failed to delete document");
     }
@@ -136,7 +168,7 @@ export default function KnowledgeBase() {
           </div>
           <div className="dashboard-kpi-strip" style={{ marginTop: 0 }}>
             <div className="mini-stat-pill">
-              <DatabaseIcon /> <span>{readyCount}/{documents.length} Ready Docs</span>
+              <DatabaseIcon /> <span>{readyCount}/{totalDocs} Ready Docs</span>
             </div>
             <div className="mini-stat-pill">
               <FileTextIcon /> <span>{totalChunks.toLocaleString()} Indexed Chunks</span>
@@ -177,6 +209,7 @@ export default function KnowledgeBase() {
                 ref={fileInputRef}
                 type="file"
                 accept=".pdf,.txt,.md,.markdown,.docx"
+                multiple
                 style={{ display: "none" }}
                 onChange={(e) => handleFiles(e.target.files)}
               />

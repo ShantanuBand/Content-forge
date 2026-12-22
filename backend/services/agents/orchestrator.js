@@ -194,18 +194,23 @@ export async function executeGenerationPipeline(
   jobId,
   { startFromStage = null, autoSaveDraft = false } = {}
 ) {
-  const job = await GenerationJob.findById(jobId);
-  if (!job) throw new Error("Generation job not found");
-  if (job.status === "cancelled" && !startFromStage) return job;
+  const disallowedStatuses = startFromStage ? ["running"] : ["running", "cancelled"];
+  const job = await GenerationJob.findOneAndUpdate(
+    { _id: jobId, status: { $nin: disallowedStatuses } },
+    { $set: { status: "running", errorMessage: "" } },
+    { new: true }
+  );
+  if (!job) {
+    const existing = await GenerationJob.findById(jobId);
+    if (!existing) throw new Error("Generation job not found");
+    return existing;
+  }
 
   const controller = new AbortController();
   activeControllers.set(job._id.toString(), controller);
   const { signal } = controller;
 
   const pipelineStarted = Date.now();
-  job.status = "running";
-  job.errorMessage = "";
-  await job.save();
 
   const startIndex = startFromStage
     ? Math.max(

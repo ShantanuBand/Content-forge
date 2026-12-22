@@ -14,7 +14,7 @@ import {
 } from "../controllers/draftController.js";
 import { requireAuth } from "../middleware/auth.js";
 import { validate } from "../middleware/validate.js";
-import { createDraftSchema, updateDraftSchema } from "../validators/draftValidators.js";
+import { createDraftSchema, updateDraftSchema, checkpointSchema } from "../validators/draftValidators.js";
 
 const router = express.Router();
 
@@ -31,7 +31,7 @@ router.patch("/:id/visibility", updateVisibility);
 // Git-inspired version control
 router.get("/:id/versions", getArticleVersions);
 router.get("/:id/versions/compare", compareArticleVersions);
-router.post("/:id/versions/checkpoint", createCheckpoint);
+router.post("/:id/versions/checkpoint", validate(checkpointSchema), createCheckpoint);
 router.post("/:id/versions/:versionNumber/restore", restoreArticleVersion);
 
 export default router;
