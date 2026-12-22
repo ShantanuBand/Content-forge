@@ -1,16 +1,17 @@
 import { useState } from "react";
 import { useNavigate } from "react-router-dom";
-import axios from "axios";
+import { api } from "../services/api";
 import {
   FileTextIcon,
   SearchIcon,
   ClockIcon,
   MoreVerticalIcon,
   EditIcon,
-  TrashIcon
+  TrashIcon,
+  GlobeIcon,
+  LockIcon
 } from "./Icons";
 
-// Helper for human-readable relative time
 function getRelativeTime(dateString) {
   if (!dateString) return "Recently";
   const date = new Date(dateString);
@@ -34,15 +35,14 @@ export default function DraftList({ drafts = [], setDrafts }) {
   const handleDelete = async (id, e) => {
     if (e) e.stopPropagation();
     setActiveMenuId(null);
-    if (!window.confirm("Delete this draft?")) return;
+    if (!window.confirm("Delete this article and its revision history?")) return;
 
     try {
-      await axios.delete(`/api/drafts/${id}`);
-      // ✅ remove draft from UI instantly
+      await api.delete(`/drafts/${id}`);
       if (typeof setDrafts === "function") {
         setDrafts((prev) => (Array.isArray(prev) ? prev.filter((d) => d._id !== id) : []));
       }
-    } catch (err) {
+    } catch {
       alert("Failed to delete draft");
     }
   };
@@ -70,8 +70,12 @@ export default function DraftList({ drafts = [], setDrafts }) {
     <section className="drafts-section">
       <div className="drafts-header">
         <div className="drafts-title-group">
-          <h2>Your Drafts</h2>
-          <p>Showing your 6 most recent AI-generated drafts.</p>
+          <h2>Your Articles & Drafts</h2>
+          <p>
+            {safeDrafts.length === 0
+              ? "Your saved technical articles and drafts."
+              : `Showing ${filteredDrafts.length} of ${safeDrafts.length} technical article${safeDrafts.length === 1 ? "" : "s"}.`}
+          </p>
         </div>
 
         <div className="search-box">
@@ -79,7 +83,7 @@ export default function DraftList({ drafts = [], setDrafts }) {
           <input
             type="text"
             className="search-input"
-            placeholder="Search drafts..."
+            placeholder="Search articles..."
             value={searchQuery}
             onChange={(e) => setSearchQuery(e.target.value)}
           />
@@ -88,7 +92,9 @@ export default function DraftList({ drafts = [], setDrafts }) {
 
       {filteredDrafts.length === 0 ? (
         <div className="no-drafts">
-          {searchQuery ? `No drafts found matching "${searchQuery}"` : "No drafts available yet. Create your first draft above!"}
+          {searchQuery
+            ? `No articles found matching "${searchQuery}"`
+            : "No articles saved yet. Generate your first technical article above!"}
         </div>
       ) : (
         <div className="draft-grid">
@@ -103,7 +109,11 @@ export default function DraftList({ drafts = [], setDrafts }) {
                   <FileTextIcon />
                 </div>
 
-                <div style={{ position: "relative" }}>
+                <div style={{ display: "flex", alignItems: "center", gap: "8px", position: "relative" }}>
+                  <span className="visibility-mini-badge" title={draft.visibility || "private"}>
+                    {draft.visibility === "public" ? <GlobeIcon /> : <LockIcon />}
+                  </span>
+
                   <button
                     className="menu-trigger"
                     onClick={(e) => {
@@ -142,8 +152,10 @@ export default function DraftList({ drafts = [], setDrafts }) {
                 <p className="draft-card-snippet">
                   {draft.content
                     ? draft.content
-                        .replace(/[#*`_]/g, "")
-                        .replace(/\n+/g, " ")
+                        .replace(/```[\s\S]*?```/g, "")
+                        .replace(/^#+\s+/gm, "")
+                        .replace(/[*`_]/g, "")
+                        .replace(/\s*\n+\s*/g, " · ")
                         .slice(0, 140) + "..."
                     : "No description provided."}
                 </p>
@@ -152,7 +164,9 @@ export default function DraftList({ drafts = [], setDrafts }) {
               <div className="draft-card-footer">
                 <div className="draft-time">
                   <ClockIcon />
-                  <span>{getRelativeTime(draft.createdAt)}</span>
+                  <span>
+                    {getRelativeTime(draft.createdAt)} · v{draft.currentVersion || 1}
+                  </span>
                 </div>
 
                 <button
@@ -162,7 +176,7 @@ export default function DraftList({ drafts = [], setDrafts }) {
                     navigate(`/draft/${draft._id}`);
                   }}
                 >
-                  View
+                  Open
                 </button>
               </div>
             </div>

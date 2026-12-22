@@ -3,6 +3,8 @@ node_modules
 .env.*
 *.env
 backend/.env
+!.env.example
+!backend/.env.example
 Dockerfile.dev
 *.bat
 backend/run_cmd.js

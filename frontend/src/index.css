@@ -1,22 +1,42 @@
 /* =========================================================
-   CONTENTFORGE MODERN DARK THEME & ANIMATED PURPLE FOG STYLES
+   CONTENTFORGE — ORION OBSIDIAN DESIGN SYSTEM
    ========================================================= */
 
-@import url('https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700;800;900&family=Plus+Jakarta+Sans:wght@600;700;800&display=swap');
+@import url('https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700;800;900&family=Plus+Jakarta+Sans:wght@600;700;800&family=JetBrains+Mono:wght@400;500;600&display=swap');
 
 :root {
-  --bg-dark: #07070a;
-  --bg-card: rgba(18, 18, 26, 0.65);
-  --bg-card-hover: rgba(28, 28, 42, 0.8);
-  --border-subtle: rgba(255, 255, 255, 0.08);
-  --border-glow: rgba(147, 51, 234, 0.3);
-  --primary-purple: #8b5cf6;
-  --primary-gradient: linear-gradient(135deg, #a855f7 0%, #7c3aed 50%, #4f46e5 100%);
+  --bg-dark: #05060f;
+  --bg-elevated: #0b0d1b;
+  --bg-card: #0e1021;
+  --bg-card-hover: #14172d;
+  --bg-input: #080a16;
+  --border-subtle: rgba(255, 255, 255, 0.07);
+  --border-glow: rgba(59, 130, 246, 0.35);
+  --accent-blue: #38bdf8;
+  --accent-blue-deep: #2563eb;
+  --accent-coral: #fb7185;
+  --accent-coral-deep: #e11d48;
+  --accent-purple: #8b5cf6;
+  --accent-indigo: #6366f1;
+  --primary-gradient: linear-gradient(135deg, #38bdf8 0%, #6366f1 55%, #8b5cf6 100%);
   --text-main: #f8fafc;
   --text-muted: #94a3b8;
   --text-dim: #64748b;
   --font-family: 'Inter', system-ui, -apple-system, sans-serif;
   --font-heading: 'Plus Jakarta Sans', 'Inter', sans-serif;
+}
+
+:root[data-theme="light"] {
+  --bg-dark: #f1f4fb;
+  --bg-elevated: #ffffff;
+  --bg-card: #ffffff;
+  --bg-card-hover: #f8fafc;
+  --bg-input: #f8fafc;
+  --border-subtle: rgba(15, 23, 42, 0.1);
+  --border-glow: rgba(37, 99, 235, 0.25);
+  --text-main: #0f172a;
+  --text-muted: #475569;
+  --text-dim: #64748b;
 }
 
 * {
@@ -35,180 +55,42 @@ html, body {
   overflow-x: hidden;
 }
 
-/* Custom Scrollbar */
 ::-webkit-scrollbar {
-  width: 8px;
+  width: 7px;
+  height: 7px;
 }
 ::-webkit-scrollbar-track {
-  background: #09090d;
+  background: var(--bg-dark);
 }
 ::-webkit-scrollbar-thumb {
-  background: rgba(147, 51, 234, 0.3);
+  background: rgba(99, 102, 241, 0.35);
   border-radius: 4px;
 }
 ::-webkit-scrollbar-thumb:hover {
-  background: rgba(147, 51, 234, 0.6);
+  background: rgba(99, 102, 241, 0.6);
 }
-
-/* =========================================================
-   BACKGROUND ANIMATED PURPLE FOG / MIST EFFECT
-   ========================================================= */
 
 .app-wrapper {
   position: relative;
   min-height: 100vh;
-  background-color: var(--bg-dark);
-  overflow: hidden;
+  background:
+    radial-gradient(ellipse 70% 50% at 65% 0%, rgba(59, 130, 246, 0.11), transparent 65%),
+    radial-gradient(ellipse 55% 45% at 85% 30%, rgba(139, 92, 246, 0.12), transparent 65%),
+    radial-gradient(ellipse 45% 40% at 15% 15%, rgba(251, 113, 133, 0.06), transparent 60%),
+    var(--bg-dark);
+  overflow-x: hidden;
 }
 
-/* Base Ambient Fog Container */
-.fog-container {
-  position: absolute;
-  top: 0;
-  right: 0;
-  width: 100%;
-  height: 850px;
-  pointer-events: none;
-  z-index: 0;
-  overflow: hidden;
+:root[data-theme="light"] .app-wrapper {
+  background:
+    radial-gradient(ellipse 65% 45% at 75% 0%, rgba(59, 130, 246, 0.08), transparent 65%),
+    var(--bg-dark);
 }
 
-/* Layer 1: Core glowing purple aura (right side, faster speed) */
-.fog-layer-1 {
-  position: absolute;
-  top: -120px;
-  right: -100px;
-  width: 750px;
-  height: 750px;
-  background: radial-gradient(
-    circle,
-    rgba(147, 51, 234, 0.48) 0%,
-    rgba(124, 58, 237, 0.28) 45%,
-    rgba(79, 70, 229, 0.12) 70%,
-    transparent 85%
-  );
-  filter: blur(80px);
-  border-radius: 50%;
-  animation: fogFlow1 7s ease-in-out infinite alternate;
-  will-change: transform, opacity;
-}
-
-/* Layer 2: Billowing fog mist drifting outwards from top-right edges (right side, faster speed) */
-.fog-layer-2 {
-  position: absolute;
-  top: -50px;
-  right: 50px;
-  width: 650px;
-  height: 650px;
-  background: radial-gradient(
-    ellipse at center,
-    rgba(168, 85, 247, 0.38) 0%,
-    rgba(139, 92, 246, 0.22) 40%,
-    rgba(99, 102, 241, 0.1) 65%,
-    transparent 80%
-  );
-  filter: blur(95px);
-  border-radius: 40% 60% 70% 30% / 40% 50% 60% 50%;
-  animation: fogFlow2 9s ease-in-out infinite alternate;
-  will-change: transform, opacity, border-radius;
-}
-
-/* Layer 3: Dynamic Edge Fog Tendrils (right side, faster speed) */
-.fog-layer-3 {
-  position: absolute;
-  top: 80px;
-  right: -150px;
-  width: 800px;
-  height: 550px;
-  background: radial-gradient(
-    ellipse at 70% 30%,
-    rgba(192, 132, 252, 0.32) 0%,
-    rgba(147, 51, 234, 0.18) 50%,
-    transparent 75%
-  );
-  filter: blur(110px);
-  border-radius: 60% 40% 30% 70% / 50% 30% 70% 50%;
-  animation: fogEdgesBillow 11s ease-in-out infinite alternate;
-  will-change: transform, filter;
-}
-
-/* Subtle grid overlay for tech depth */
-.grid-overlay {
-  position: absolute;
-  top: 0;
-  left: 0;
-  width: 100%;
-  height: 100%;
-  background-image: 
-    linear-gradient(rgba(255, 255, 255, 0.02) 1px, transparent 1px),
-    linear-gradient(90deg, rgba(255, 255, 255, 0.02) 1px, transparent 1px);
-  background-size: 50px 50px;
-  pointer-events: none;
-  z-index: 1;
-}
-
-/* Animations for fog movement (faster speed) */
-@keyframes fogFlow1 {
-  0% {
-    transform: translate(0px, 0px) scale(1) rotate(0deg);
-    opacity: 0.85;
-  }
-  33% {
-    transform: translate(-40px, 50px) scale(1.1) rotate(15deg);
-    opacity: 0.95;
-  }
-  66% {
-    transform: translate(-80px, 20px) scale(1.05) rotate(-10deg);
-    opacity: 0.75;
-  }
-  100% {
-    transform: translate(-30px, 70px) scale(1.18) rotate(20deg);
-    opacity: 0.9;
-  }
-}
-
-@keyframes fogFlow2 {
-  0% {
-    transform: translate(0px, 0px) scale(1);
-    border-radius: 40% 60% 70% 30% / 40% 50% 60% 50%;
-    opacity: 0.7;
-  }
-  50% {
-    transform: translate(-90px, 60px) scale(1.25);
-    border-radius: 60% 40% 30% 70% / 60% 30% 70% 40%;
-    opacity: 0.95;
-  }
-  100% {
-    transform: translate(-140px, 30px) scale(1.1);
-    border-radius: 30% 70% 50% 50% / 50% 40% 60% 50%;
-    opacity: 0.8;
-  }
-}
-
-@keyframes fogEdgesBillow {
-  0% {
-    transform: translate(0px, 0px) scale(0.95) skewX(0deg);
-    opacity: 0.6;
-  }
-  40% {
-    transform: translate(-110px, -40px) scale(1.2) skewX(-4deg);
-    opacity: 0.85;
-  }
-  80% {
-    transform: translate(-60px, 80px) scale(1.15) skewX(3deg);
-    opacity: 0.7;
-  }
-  100% {
-    transform: translate(-160px, 20px) scale(1.28) skewX(-2deg);
-    opacity: 0.9;
-  }
-}
-
-/* Page content relative positioning */
 .page-content {
   position: relative;
   z-index: 2;
-  max-width: 1280px;
+  max-width: 1440px;
   margin: 0 auto;
-  padding: 0 24px;
+  padding: 0 24px 48px;
 }

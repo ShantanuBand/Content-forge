@@ -1,154 +1,147 @@
-import dotenv from "dotenv";
-dotenv.config();
+import { z } from "zod";
+import {
+  createGenerationJob,
+  executeGenerationPipeline
+} from "../services/agents/orchestrator.js";
+import { routeAICall } from "../services/ai/providerRouter.js";
 
-import Groq from "groq-sdk";
-import { GoogleGenerativeAI } from "@google/generative-ai";
-import OpenAI from "openai";
+export const legacyGenerateSchema = z.object({
+  topic: z.string().trim().min(1, "Topic is required").max(400),
+  articleType: z
+    .enum(["tutorial", "deep-dive", "architecture", "guide", "reference", "overview"])
+    .optional(),
+  audience: z.string().trim().max(120).optional(),
+  difficulty: z.enum(["beginner", "intermediate", "advanced"]).optional(),
+  tone: z.enum(["technical", "conversational", "academic", "concise", "tutorial"]).optional(),
+  selectedDocumentIds: z.array(z.string()).optional(),
+  preferredProvider: z.enum(["auto", "groq", "gemini", "openai"]).optional()
+});
 
-// Dynamic topic-aware article generator fallback
-function generateTopicArticle(topic) {
-  const cleanTopic = topic.trim();
-  const title = `Understanding ${cleanTopic}: The Basics`;
+export const contextualActionSchema = z.object({
+  action: z.enum([
+    "rewrite",
+    "simplify",
+    "expand",
+    "summarize",
+    "improve_grammar",
+    "generate_examples",
+    "explain_code",
+    "change_tone",
+    "adjust_difficulty"
+  ]),
+  selectedText: z.string().trim().min(1, "Selected text is required").max(25000),
+  surroundingContext: z.string().max(10000).optional(),
+  targetTone: z.string().max(60).optional(),
+  targetDifficulty: z.string().max(60).optional(),
+  preferredProvider: z.enum(["auto", "groq", "gemini", "openai"]).optional()
+});
 
-  const content = `## What is ${cleanTopic}?
-
-**${cleanTopic}** is a fundamental concept, tool, or technology. Understanding the basic idea behind **${cleanTopic}** is the first step toward mastering it.
-
-### Key Highlights & Features
-
-- 🚀 **Purpose**: Solves specific problems and streamlines workflows.
-- 🔒 **Flexibility**: Can be adapted to various use-cases and environments.
-- ⚡ **Scalability**: Designed to handle growing workloads or complexity.
-
-### Why it matters
-
-Learning about **${cleanTopic}** gives you a solid foundation in this domain. Whether you are building applications, analyzing systems, or exploring new methodologies, grasping this concept provides significant value.
-
-### Next Steps
-
-To dive deeper, we recommend looking into official documentation, community tutorials, and practical examples specifically related to **${cleanTopic}**.
-
-*(Note: This is a fallback article generated because the AI service is currently unavailable. Please check your API keys or connection.)*`;
-
-  return { title, content };
-}
-
-export const generateAIContent = async (req, res) => {
+/**
+ * Backward-compatible synchronous /api/ai/generate endpoint powered by the new multi-agent pipeline.
+ */
+export const generateAIContent = async (req, res, next) => {
   try {
-    const { topic } = req.body;
+    const {
+      topic,
+      articleType = "guide",
+      audience = "software engineers",
+      difficulty = "intermediate",
+      tone = "technical",
+      selectedDocumentIds = [],
+      preferredProvider = "auto"
+    } = req.body;
 
-    if (!topic || !topic.trim()) {
-      return res.status(400).json({ message: "Topic is required" });
-    }
-
-    const cleanTopic = topic.trim();
-    
-    const systemPrompt = "You are an expert technical content writer. Provide well-structured markdown. Explain the basic idea of the topic clearly. If the topic is a programming language (like C++, Python, etc.), provide code examples in that specific language, NEVER default to JavaScript unless the topic is JavaScript.";
-    const userPrompt = `Write a comprehensive technical article explaining the basic idea of: "${cleanTopic}". Include markdown subheadings and a relevant code example in the appropriate language.`;
-
-    // 1. Try Groq API if key is present
-    const groqKey = process.env.GROQ_API_KEY;
-    if (groqKey && groqKey.startsWith("gsk_") && groqKey !== "dummy_key") {
-      try {
-        const groq = new Groq({ apiKey: groqKey });
-        const models = ["qwen/qwen3.8-27b", "groq/compound", "openai/gpt-oss-20b", "allam-2-7b"];
-
-        for (const model of models) {
-          try {
-            const completion = await groq.chat.completions.create({
-              model,
-              messages: [
-                { role: "system", content: systemPrompt },
-                { role: "user", content: userPrompt }
-              ],
-              temperature: 0.7
-            });
-
-            const text = completion?.choices?.[0]?.message?.content;
-            if (text) {
-              console.log(`[AI] Generated content via Groq (${model})`);
-              return res.status(200).json({
-                title: `The Future of ${cleanTopic}`,
-                content: text,
-                provider: `Groq (${model})`
-              });
-            }
-          } catch (modelErr) {
-            console.warn(`[AI] Groq model ${model} failed:`, modelErr.message);
-            // Try next model if one fails
-          }
-        }
-      } catch (groqErr) {
-        console.warn("[AI] Groq provider failed:", groqErr.message);
-      }
-    }
-
-    // 2. Try Google Gemini API if key is present
-    const geminiKey = process.env.GEMINI_API_KEY || process.env.GOOGLE_API_KEY;
-    if (geminiKey && geminiKey.length > 10) {
-      try {
-        const genAI = new GoogleGenerativeAI(geminiKey);
-        const model = genAI.getGenerativeModel({ model: "gemini-1.5-flash" });
-
-        const prompt = `${systemPrompt}\n\n${userPrompt}`;
-        const result = await model.generateContent(prompt);
-        const response = await result.response;
-        const text = response.text();
-
-        if (text) {
-          console.log("[AI] Generated content via Google Gemini");
-          return res.status(200).json({
-            title: `Guide to ${cleanTopic}`,
-            content: text,
-            provider: "Google Gemini"
-          });
-        }
-      } catch (geminiErr) {
-        console.warn("[AI] Gemini provider failed:", geminiErr.message);
-      }
-    }
-
-    // 3. Try OpenAI API if key is present
-    const openaiKey = process.env.OPENAI_API_KEY;
-    if (openaiKey && openaiKey.startsWith("sk-")) {
-      try {
-        const openai = new OpenAI({ apiKey: openaiKey });
-        const completion = await openai.chat.completions.create({
-          model: "gpt-4o-mini",
-          messages: [
-            { role: "system", content: systemPrompt },
-            { role: "user", content: userPrompt }
-          ]
-        });
-
-        const text = completion?.choices?.[0]?.message?.content;
-        if (text) {
-          console.log("[AI] Generated content via OpenAI");
-          return res.status(200).json({
-            title: `Understanding ${cleanTopic}`,
-            content: text,
-            provider: "OpenAI"
-          });
-        }
-      } catch (openaiErr) {
-        console.warn("[AI] OpenAI provider failed:", openaiErr.message);
-      }
-    }
-
-    // 4. Fallback Generator (Guarantees zero downtime & zero crash)
-    console.log("[AI] Utilizing Topic-Aware Article Generator");
-    const article = generateTopicArticle(cleanTopic);
-    return res.status(200).json({
-      ...article,
-      provider: "Built-in Topic Generator (Fallback)"
+    const { job } = await createGenerationJob({
+      userId: req.user.id,
+      topic,
+      articleType,
+      audience,
+      difficulty,
+      tone,
+      selectedDocumentIds,
+      preferredProvider
     });
 
-  } catch (error) {
-    console.error("AI Controller Error:", error);
-    const article = generateTopicArticle(req.body?.topic || "Technology");
-    return res.status(200).json({
-      ...article,
-      provider: "Built-in Topic Generator (Error Fallback)"
+    const completedJob = await executeGenerationPipeline(job._id.toString(), {
+      autoSaveDraft: false
     });
+
+    const state = completedJob.intermediateState || {};
+    const providersUsed = Array.from(
+      new Set((completedJob.stages || []).map((s) => s.provider).filter(Boolean))
+    );
+
+    res.status(200).json({
+      success: true,
+      jobId: completedJob._id.toString(),
+      title: completedJob.partialTitle || state.outline?.proposedTitle || `Guide to ${topic}`,
+      content: state.finalMarkdown || completedJob.partialContent || "",
+      provider: providersUsed.join(", ") || "fallback",
+      citations: state.retrievedChunks || [],
+      codeValidations: state.codeResults || [],
+      verificationSummary: state.verificationSummary || {},
+      totalTokens: completedJob.totalTokens,
+      estimatedCostUsd: completedJob.estimatedCostUsd
+    });
+  } catch (err) {
+    next(err);
+  }
+};
+
+const ACTION_INSTRUCTIONS = {
+  rewrite: "Rewrite the selected technical text for maximum clarity and precision while preserving factual meaning.",
+  simplify: "Simplify the explanation so it is easy to grasp without sacrificing technical accuracy.",
+  expand: "Expand the selected text with deeper technical explanation, edge cases, and practical context.",
+  summarize: "Summarize the selected text concisely into key technical takeaways.",
+  improve_grammar: "Fix grammar, spelling, punctuation, and sentence flow without changing technical meaning.",
+  generate_examples: "Generate clear, practical code or usage examples illustrating the selected concept.",
+  explain_code: "Explain what the selected code snippet does step by step, including complexity and edge cases.",
+  change_tone: "Rewrite the selected text in the requested tone while preserving technical details.",
+  adjust_difficulty: "Adapt the technical depth of the selected text to the requested difficulty level."
+};
+
+export const runContextualAction = async (req, res, next) => {
+  try {
+    const {
+      action,
+      selectedText,
+      surroundingContext = "",
+      targetTone = "technical",
+      targetDifficulty = "intermediate",
+      preferredProvider = "auto"
+    } = req.body;
+
+    const instruction = ACTION_INSTRUCTIONS[action];
+    const extraConstraint =
+      action === "change_tone"
+        ? `Target Tone: ${targetTone}`
+        : action === "adjust_difficulty"
+          ? `Target Difficulty: ${targetDifficulty}`
+          : "";
+
+    const aiRes = await routeAICall({
+      userId: req.user.id,
+      stageName: `editor_${action}`,
+      taskType: action === "explain_code" || action === "generate_examples" ? "coding" : "editing",
+      preferredProvider,
+      systemPrompt:
+        "You are an expert technical editor inside ContentForge. Return ONLY the replacement Markdown text for the selection (no preamble or conversational filler).",
+      userPrompt: `Instruction: ${instruction}\n${extraConstraint}\n\nSelected Text:\n${selectedText}\n\n${surroundingContext ? `Surrounding Context:\n${surroundingContext.slice(0, 1500)}` : ""}`,
+      temperature: 0.35,
+      maxTokens: 1600,
+      fallbackGenerator: () => selectedText
+    });
+
+    res.status(200).json({
+      success: true,
+      action,
+      originalText: selectedText,
+      suggestedText: aiRes.text.trim(),
+      provider: aiRes.provider,
+      model: aiRes.model,
+      isFallback: aiRes.isFallback
+    });
+  } catch (err) {
+    next(err);
   }
 };

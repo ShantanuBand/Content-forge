@@ -1,0 +1,7 @@
+{
+  "promptInjectionFixturesTested": 5,
+  "allPromptInjectionsFlagged": true,
+  "ssrfBlockedCount": 4,
+  "crossUserIsolationVerified": true,
+  "sandboxEscapeBlocked": true
+}

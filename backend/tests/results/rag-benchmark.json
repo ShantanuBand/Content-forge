@@ -1,0 +1,106 @@
+{
+  "timestamp": "2026-12-22T13:38:59.242Z",
+  "environment": "Isolated MongoMemoryServer 7.0.14 + Express HTTP server (local semantic-hash-384 + fallback AI)",
+  "singleUploadIndexing": {
+    "samples": 8,
+    "p50Ms": 20.36,
+    "p95Ms": 51.83,
+    "p99Ms": 51.83
+  },
+  "simultaneousUploads": {
+    "concurrency": 5,
+    "requests": 5,
+    "errors": 0,
+    "errorRatePct": 0,
+    "totalMs": 75.99,
+    "throughputRps": 65.79,
+    "p50Ms": 73.03,
+    "p95Ms": 73.7,
+    "p99Ms": 73.7
+  },
+  "vectorSearchConcurrency": [
+    {
+      "concurrency": 1,
+      "requests": 1,
+      "errors": 0,
+      "errorRatePct": 0,
+      "totalMs": 21.47,
+      "throughputRps": 46.58,
+      "p50Ms": 21.45,
+      "p95Ms": 21.45,
+      "p99Ms": 21.45
+    },
+    {
+      "concurrency": 5,
+      "requests": 5,
+      "errors": 0,
+      "errorRatePct": 0,
+      "totalMs": 54.71,
+      "throughputRps": 91.39,
+      "p50Ms": 52.7,
+      "p95Ms": 52.97,
+      "p99Ms": 52.97
+    },
+    {
+      "concurrency": 10,
+      "requests": 10,
+      "errors": 0,
+      "errorRatePct": 0,
+      "totalMs": 65.67,
+      "throughputRps": 152.28,
+      "p50Ms": 63.08,
+      "p95Ms": 63.5,
+      "p99Ms": 63.5
+    },
+    {
+      "concurrency": 25,
+      "requests": 25,
+      "errors": 0,
+      "errorRatePct": 0,
+      "totalMs": 156.61,
+      "throughputRps": 159.63,
+      "p50Ms": 141.65,
+      "p95Ms": 153.67,
+      "p99Ms": 153.68
+    },
+    {
+      "concurrency": 50,
+      "requests": 50,
+      "errors": 0,
+      "errorRatePct": 0,
+      "totalMs": 260.82,
+      "throughputRps": 191.7,
+      "p50Ms": 238.27,
+      "p95Ms": 252.87,
+      "p99Ms": 257.94
+    }
+  ],
+  "ragGenerationFallbackConcurrency": [
+    {
+      "concurrency": 1,
+      "requests": 1,
+      "errors": 0,
+      "errorRatePct": 0,
+      "totalMs": 122.84,
+      "throughputRps": 8.14,
+      "p50Ms": 122.83,
+      "p95Ms": 122.83,
+      "p99Ms": 122.83
+    },
+    {
+      "concurrency": 5,
+      "requests": 5,
+      "errors": 0,
+      "errorRatePct": 0,
+      "totalMs": 353.29,
+      "throughputRps": 14.15,
+      "p50Ms": 352.34,
+      "p95Ms": 352.44,
+      "p99Ms": 352.44
+    }
+  ],
+  "processMemoryMb": {
+    "rssMb": 210.29,
+    "heapUsedMb": 107.9
+  }
+}

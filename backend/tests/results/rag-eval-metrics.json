@@ -1,0 +1,507 @@
+{
+  "datasetSize": 52,
+  "answerableCount": 42,
+  "unanswerableCount": 10,
+  "contextRecallPct": 97.62,
+  "contextPrecisionPct": 95.24,
+  "mrr": 0.9762,
+  "unanswerableHandlingPct": 100,
+  "crossUserLeakageCount": 0,
+  "evalDetails": [
+    {
+      "id": "Q01",
+      "category": "direct",
+      "query": "What is useState?",
+      "passed": true,
+      "precisionAtK": 1,
+      "retrievedNames": [
+        "React Hooks Guide"
+      ]
+    },
+    {
+      "id": "Q02",
+      "category": "direct",
+      "query": "What does useEffect do in React?",
+      "passed": true,
+      "precisionAtK": 1,
+      "retrievedNames": [
+        "React Hooks Guide"
+      ]
+    },
+    {
+      "id": "Q03",
+      "category": "direct",
+      "query": "What are the Rules of Hooks?",
+      "passed": true,
+      "precisionAtK": 1,
+      "retrievedNames": [
+        "React Hooks Guide"
+      ]
+    },
+    {
+      "id": "Q04",
+      "category": "direct",
+      "query": "How does Node.js handle asynchronous tasks?",
+      "passed": true,
+      "precisionAtK": 1,
+      "retrievedNames": [
+        "Node.js Event Loop Architecture"
+      ]
+    },
+    {
+      "id": "Q05",
+      "category": "direct",
+      "query": "What happens in the Node.js microtask queue?",
+      "passed": true,
+      "precisionAtK": 1,
+      "retrievedNames": [
+        "Node.js Event Loop Architecture"
+      ]
+    },
+    {
+      "id": "Q06",
+      "category": "direct",
+      "query": "How can I improve MongoDB database query performance?",
+      "passed": true,
+      "precisionAtK": 0.5,
+      "retrievedNames": [
+        "MongoDB Indexing & Query Performance",
+        "PostgreSQL Architecture & MVCC"
+      ]
+    },
+    {
+      "id": "Q07",
+      "category": "direct",
+      "query": "What is the ESR rule in MongoDB indexing?",
+      "passed": true,
+      "precisionAtK": 1,
+      "retrievedNames": [
+        "MongoDB Indexing & Query Performance"
+      ]
+    },
+    {
+      "id": "Q08",
+      "category": "direct",
+      "query": "Explain Express middleware and next()",
+      "passed": true,
+      "precisionAtK": 1,
+      "retrievedNames": [
+        "Express Middleware Pipeline"
+      ]
+    },
+    {
+      "id": "Q09",
+      "category": "direct",
+      "query": "How is Express error-handling middleware defined?",
+      "passed": true,
+      "precisionAtK": 1,
+      "retrievedNames": [
+        "Express Middleware Pipeline"
+      ]
+    },
+    {
+      "id": "Q10",
+      "category": "direct",
+      "query": "How does JWT authentication work?",
+      "passed": true,
+      "precisionAtK": 1,
+      "retrievedNames": [
+        "JWT Authentication & Token Rotation"
+      ]
+    },
+    {
+      "id": "Q11",
+      "category": "direct",
+      "query": "How are protected routes validated with JWT?",
+      "passed": true,
+      "precisionAtK": 1,
+      "retrievedNames": [
+        "JWT Authentication & Token Rotation"
+      ]
+    },
+    {
+      "id": "Q12",
+      "category": "direct",
+      "query": "What HTTP methods are used in REST APIs?",
+      "passed": true,
+      "precisionAtK": 1,
+      "retrievedNames": [
+        "REST API Design Principles"
+      ]
+    },
+    {
+      "id": "Q13",
+      "category": "direct",
+      "query": "What does statelessness mean in REST API design?",
+      "passed": true,
+      "precisionAtK": 1,
+      "retrievedNames": [
+        "REST API Design Principles"
+      ]
+    },
+    {
+      "id": "Q14",
+      "category": "direct",
+      "query": "How does Docker isolate containers?",
+      "passed": true,
+      "precisionAtK": 1,
+      "retrievedNames": [
+        "Docker Containers & Image Optimization"
+      ]
+    },
+    {
+      "id": "Q15",
+      "category": "direct",
+      "query": "How do multi-stage Docker builds optimize images?",
+      "passed": true,
+      "precisionAtK": 1,
+      "retrievedNames": [
+        "Docker Containers & Image Optimization"
+      ]
+    },
+    {
+      "id": "Q16",
+      "category": "direct",
+      "query": "What is MVCC in PostgreSQL?",
+      "passed": true,
+      "precisionAtK": 1,
+      "retrievedNames": [
+        "PostgreSQL Architecture & MVCC"
+      ]
+    },
+    {
+      "id": "Q17",
+      "category": "direct",
+      "query": "What does VACUUM do in PostgreSQL?",
+      "passed": true,
+      "precisionAtK": 1,
+      "retrievedNames": [
+        "PostgreSQL Architecture & MVCC"
+      ]
+    },
+    {
+      "id": "Q18",
+      "category": "direct",
+      "query": "Which PostgreSQL index supports JSONB?",
+      "passed": true,
+      "precisionAtK": 1,
+      "retrievedNames": [
+        "PostgreSQL Architecture & MVCC"
+      ]
+    },
+    {
+      "id": "Q19",
+      "category": "paraphrased",
+      "query": "How do React components remember values between renders?",
+      "passed": true,
+      "precisionAtK": 1,
+      "retrievedNames": [
+        "React Hooks Guide"
+      ]
+    },
+    {
+      "id": "Q20",
+      "category": "paraphrased",
+      "query": "Why does V8 stay unblocked during file reads in Node?",
+      "passed": true,
+      "precisionAtK": 1,
+      "retrievedNames": [
+        "Node.js Event Loop Architecture"
+      ]
+    },
+    {
+      "id": "Q21",
+      "category": "paraphrased",
+      "query": "How to avoid full collection scans on large queries?",
+      "passed": true,
+      "precisionAtK": 1,
+      "retrievedNames": [
+        "MongoDB Indexing & Query Performance"
+      ]
+    },
+    {
+      "id": "Q22",
+      "category": "paraphrased",
+      "query": "How do chained handlers process HTTP requests in Express?",
+      "passed": true,
+      "precisionAtK": 1,
+      "retrievedNames": [
+        "Express Middleware Pipeline"
+      ]
+    },
+    {
+      "id": "Q23",
+      "category": "paraphrased",
+      "query": "How do you detect stolen refresh token replay?",
+      "passed": false,
+      "precisionAtK": 0,
+      "retrievedNames": []
+    },
+    {
+      "id": "Q24",
+      "category": "paraphrased",
+      "query": "Which HTTP verb safely updates or replaces a resource idempotently?",
+      "passed": true,
+      "precisionAtK": 1,
+      "retrievedNames": [
+        "REST API Design Principles"
+      ]
+    },
+    {
+      "id": "Q25",
+      "category": "paraphrased",
+      "query": "How to keep container images small and secure in production?",
+      "passed": true,
+      "precisionAtK": 1,
+      "retrievedNames": [
+        "Docker Containers & Image Optimization"
+      ]
+    },
+    {
+      "id": "Q26",
+      "category": "paraphrased",
+      "query": "Why can concurrent reads continue while rows are updated in Postgres?",
+      "passed": true,
+      "precisionAtK": 0.5,
+      "retrievedNames": [
+        "PostgreSQL Architecture & MVCC",
+        "REST API Design Principles"
+      ]
+    },
+    {
+      "id": "Q27",
+      "category": "paraphrased",
+      "query": "Preventing memory leaks from timers in function components",
+      "passed": true,
+      "precisionAtK": 1,
+      "retrievedNames": [
+        "React Hooks Guide"
+      ]
+    },
+    {
+      "id": "Q28",
+      "category": "paraphrased",
+      "query": "Understanding event loop poll and check phases",
+      "passed": true,
+      "precisionAtK": 1,
+      "retrievedNames": [
+        "Node.js Event Loop Architecture"
+      ]
+    },
+    {
+      "id": "Q29",
+      "category": "typo",
+      "query": "How does JWT authentiction rotate tokens?",
+      "passed": true,
+      "precisionAtK": 1,
+      "retrievedNames": [
+        "JWT Authentication & Token Rotation"
+      ]
+    },
+    {
+      "id": "Q30",
+      "category": "typo",
+      "query": "Explain Express midleware pipeline",
+      "passed": true,
+      "precisionAtK": 1,
+      "retrievedNames": [
+        "Express Middleware Pipeline"
+      ]
+    },
+    {
+      "id": "Q31",
+      "category": "typo",
+      "query": "How do PostgreSQL transctions handle MVCC?",
+      "passed": true,
+      "precisionAtK": 1,
+      "retrievedNames": [
+        "PostgreSQL Architecture & MVCC"
+      ]
+    },
+    {
+      "id": "Q32",
+      "category": "abbrev",
+      "query": "How does pg handle dead tuples and GIN indexes?",
+      "passed": true,
+      "precisionAtK": 1,
+      "retrievedNames": [
+        "PostgreSQL Architecture & MVCC"
+      ]
+    },
+    {
+      "id": "Q33",
+      "category": "abbrev",
+      "query": "How does auth token verification work with Bearer headers?",
+      "passed": true,
+      "precisionAtK": 1,
+      "retrievedNames": [
+        "JWT Authentication & Token Rotation"
+      ]
+    },
+    {
+      "id": "Q34",
+      "category": "abbrev",
+      "query": "How to optimize db query perf with B-tree indexes?",
+      "passed": true,
+      "precisionAtK": 1,
+      "retrievedNames": [
+        "MongoDB Indexing & Query Performance",
+        "PostgreSQL Architecture & MVCC"
+      ]
+    },
+    {
+      "id": "Q35",
+      "category": "abbrev",
+      "query": "How does Node.js async I/O avoid blocking js execution?",
+      "passed": true,
+      "precisionAtK": 1,
+      "retrievedNames": [
+        "Node.js Event Loop Architecture"
+      ]
+    },
+    {
+      "id": "Q36",
+      "category": "typo",
+      "query": "Explain Dockr container layer caching",
+      "passed": true,
+      "precisionAtK": 1,
+      "retrievedNames": [
+        "Docker Containers & Image Optimization"
+      ]
+    },
+    {
+      "id": "Q37",
+      "category": "multi_doc",
+      "query": "Implementing JWT authentication inside Express middleware",
+      "passed": true,
+      "precisionAtK": 1,
+      "retrievedNames": [
+        "JWT Authentication & Token Rotation"
+      ]
+    },
+    {
+      "id": "Q38",
+      "category": "multi_doc",
+      "query": "Database query performance in MongoDB and PostgreSQL",
+      "passed": true,
+      "precisionAtK": 1,
+      "retrievedNames": [
+        "MongoDB Indexing & Query Performance",
+        "PostgreSQL Architecture & MVCC"
+      ]
+    },
+    {
+      "id": "Q39",
+      "category": "multi_doc",
+      "query": "Building REST APIs with Express middleware and status codes",
+      "passed": true,
+      "precisionAtK": 1,
+      "retrievedNames": [
+        "Express Middleware Pipeline",
+        "REST API Design Principles"
+      ]
+    },
+    {
+      "id": "Q40",
+      "category": "multi_doc",
+      "query": "Running Node.js asynchronous backends inside Docker containers",
+      "passed": true,
+      "precisionAtK": 1,
+      "retrievedNames": [
+        "Node.js Event Loop Architecture"
+      ]
+    },
+    {
+      "id": "Q41",
+      "category": "multi_doc",
+      "query": "Securing REST API endpoints with JWT Bearer tokens",
+      "passed": true,
+      "precisionAtK": 1,
+      "retrievedNames": [
+        "JWT Authentication & Token Rotation",
+        "REST API Design Principles"
+      ]
+    },
+    {
+      "id": "Q42",
+      "category": "multi_doc",
+      "query": "Comparing Docker non-root execution and Express security headers",
+      "passed": true,
+      "precisionAtK": 1,
+      "retrievedNames": [
+        "Docker Containers & Image Optimization",
+        "Express Middleware Pipeline"
+      ]
+    },
+    {
+      "id": "Q43",
+      "category": "unanswerable",
+      "query": "How to bake sourdough bread with starter hydration?",
+      "passed": true,
+      "retrievedNames": []
+    },
+    {
+      "id": "Q44",
+      "category": "unanswerable",
+      "query": "Quantum entanglement surface code error correction thresholds",
+      "passed": true,
+      "retrievedNames": []
+    },
+    {
+      "id": "Q45",
+      "category": "unanswerable",
+      "query": "SwiftUI NavigationStack path binding on iOS 17",
+      "passed": true,
+      "retrievedNames": []
+    },
+    {
+      "id": "Q46",
+      "category": "unanswerable",
+      "query": "Photosynthesis Calvin cycle RuBisCO enzyme kinetics",
+      "passed": true,
+      "retrievedNames": []
+    },
+    {
+      "id": "Q47",
+      "category": "unanswerable",
+      "query": "Medieval Byzantine mosaic tesserae gold leaf techniques",
+      "passed": true,
+      "retrievedNames": []
+    },
+    {
+      "id": "Q48",
+      "category": "unanswerable",
+      "query": "Kubernetes HorizontalPodAutoscaler custom metrics v2",
+      "passed": true,
+      "retrievedNames": []
+    },
+    {
+      "id": "Q49",
+      "category": "unanswerable",
+      "query": "Terraform AWS S3 remote state DynamoDB locking",
+      "passed": true,
+      "retrievedNames": []
+    },
+    {
+      "id": "Q50",
+      "category": "unanswerable",
+      "query": "Apache Kafka consumer group partition rebalancing protocol",
+      "passed": true,
+      "retrievedNames": []
+    },
+    {
+      "id": "Q51",
+      "category": "unanswerable",
+      "query": "PyTorch DistributedDataParallel gradient all-reduce",
+      "passed": true,
+      "retrievedNames": []
+    },
+    {
+      "id": "Q52",
+      "category": "unanswerable",
+      "query": "Rust borrow checker lifetime elision rules",
+      "passed": true,
+      "retrievedNames": []
+    }
+  ]
+}

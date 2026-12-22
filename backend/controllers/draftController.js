@@ -1,114 +1,503 @@
 import mongoose from "mongoose";
+import crypto from "crypto";
 import Draft from "../models/Draft.js";
+import ArticleVersion from "../models/ArticleVersion.js";
+import Citation from "../models/Citation.js";
+import CodeValidationResult from "../models/CodeValidationResult.js";
+import { AppError } from "../middleware/errorHandler.js";
+import { computeLineDiff, createVersionSnapshot } from "../services/versionService.js";
+import { claimLegacyDraftsForUser } from "../services/migrationService.js";
 
-// Helper to check if string is valid MongoDB ObjectId
 const isValidObjectId = (id) => mongoose.Types.ObjectId.isValid(id);
 
-export const getAllDrafts = async (req, res) => {
+function assertOwnership(draft, userId) {
+  if (!draft.userId || draft.userId.toString() !== userId) {
+    throw new AppError("You do not have permission to modify this article", 403, "FORBIDDEN");
+  }
+}
+
+export const getAllDrafts = async (req, res, next) => {
   try {
-    // Limit to latest 6 drafts for a clean UI
-    const drafts = await Draft.find().sort({ createdAt: -1 }).limit(6);
-    res.status(200).json({ drafts });
+    const page = Math.max(1, parseInt(req.query.page, 10) || 1);
+    const limit = Math.min(50, Math.max(1, parseInt(req.query.limit, 10) || 12));
+    const search = (req.query.search || "").trim();
+    const visibility = req.query.visibility;
+    const difficulty = req.query.difficulty;
+
+    const filter = { userId: req.user.id };
+    if (visibility && ["private", "public"].includes(visibility)) {
+      filter.visibility = visibility;
+    }
+    if (difficulty && ["beginner", "intermediate", "advanced"].includes(difficulty)) {
+      filter.difficulty = difficulty;
+    }
+    if (search) {
+      filter.$or = [
+        { title: { $regex: search.replace(/[.*+?^${}()|[\]\\]/g, "\\$&"), $options: "i" } },
+        { content: { $regex: search.replace(/[.*+?^${}()|[\]\\]/g, "\\$&"), $options: "i" } },
+        { topic: { $regex: search.replace(/[.*+?^${}()|[\]\\]/g, "\\$&"), $options: "i" } }
+      ];
+    }
+
+    const [drafts, total] = await Promise.all([
+      Draft.find(filter)
+        .sort({ updatedAt: -1 })
+        .skip((page - 1) * limit)
+        .limit(limit)
+        .lean(),
+      Draft.countDocuments(filter)
+    ]);
+
+    res.status(200).json({
+      success: true,
+      drafts,
+      total,
+      page,
+      limit,
+      totalPages: Math.max(1, Math.ceil(total / limit))
+    });
   } catch (error) {
-    console.error("Error fetching drafts:", error);
-    res.status(500).json({ message: "Failed to fetch drafts" });
+    next(error);
   }
 };
 
-export const getDraftById = async (req, res) => {
+export const getDraftById = async (req, res, next) => {
   try {
     const { id } = req.params;
-
     if (!isValidObjectId(id)) {
-      return res.status(400).json({ message: "Invalid Draft ID format" });
+      return next(new AppError("Invalid Draft ID format", 400, "INVALID_ID"));
+    }
+
+    const draft = await Draft.findById(id).lean();
+    if (!draft) {
+      return next(new AppError("Draft not found", 404, "NOT_FOUND"));
+    }
+
+    const isOwner = draft.userId && draft.userId.toString() === req.user.id;
+    const isPublic = draft.visibility === "public";
+
+    if (!isOwner && !isPublic) {
+      return next(new AppError("Access denied to private article", 403, "FORBIDDEN"));
+    }
+
+    let [citations, codeValidations, versionCount] = await Promise.all([
+      Citation.find({ articleId: draft._id }).sort({ citationNumber: 1 }).lean(),
+      CodeValidationResult.find({ articleId: draft._id }).sort({ blockIndex: 1 }).lean(),
+      ArticleVersion.countDocuments({ articleId: draft._id })
+    ]);
+
+    if (citations.length === 0 && draft.generationJobId) {
+      citations = await Citation.find({ jobId: draft.generationJobId })
+        .sort({ citationNumber: 1 })
+        .lean();
+    }
+
+    res.status(200).json({
+      ...draft,
+      citations,
+      codeValidations,
+      versionCount,
+      isOwner
+    });
+  } catch (error) {
+    next(error);
+  }
+};
+
+export const createDraft = async (req, res, next) => {
+  try {
+    const {
+      title,
+      content,
+      topic,
+      articleType,
+      audience,
+      difficulty,
+      tone,
+      visibility,
+      generationJobId,
+      providersUsed,
+      verificationSummary,
+      citations: inputCitations,
+      codeValidations: inputCodeValidations
+    } = req.body;
+
+    const shareSlug =
+      visibility === "public" ? crypto.randomBytes(8).toString("hex") : undefined;
+
+    const draft = await Draft.create({
+      userId: req.user.id,
+      title: title.trim(),
+      content: content.trim(),
+      topic: topic || "",
+      articleType: articleType || "guide",
+      audience: audience || "software engineers",
+      difficulty: difficulty || "intermediate",
+      tone: tone || "technical",
+      visibility: visibility || "private",
+      ...(shareSlug ? { shareSlug } : {}),
+      generationJobId: isValidObjectId(generationJobId) ? generationJobId : null,
+      providersUsed: Array.isArray(providersUsed) ? providersUsed : [],
+      verificationSummary: verificationSummary || undefined,
+      currentVersion: 1
+    });
+
+    await ArticleVersion.create({
+      articleId: draft._id,
+      userId: req.user.id,
+      versionNumber: 1,
+      title: draft.title,
+      content: draft.content,
+      summary: generationJobId ? "Generated by multi-agent AI pipeline" : "Initial draft created",
+      authorType: generationJobId ? "ai" : "user",
+      checkpointName: "Initial Version"
+    });
+
+    let linkedCitationCount = 0;
+    if (generationJobId && isValidObjectId(generationJobId)) {
+      const [citRes] = await Promise.all([
+        Citation.updateMany(
+          { jobId: generationJobId, userId: req.user.id },
+          { $set: { articleId: draft._id } }
+        ),
+        CodeValidationResult.updateMany(
+          { jobId: generationJobId, userId: req.user.id },
+          { $set: { articleId: draft._id } }
+        )
+      ]);
+      linkedCitationCount = citRes?.modifiedCount || citRes?.matchedCount || 0;
+    }
+
+    if (linkedCitationCount === 0 && Array.isArray(inputCitations) && inputCitations.length > 0) {
+      const validCitations = inputCitations
+        .filter((c) => c && c.documentId && c.chunkId)
+        .map((c, idx) => ({
+          articleId: draft._id,
+          userId: req.user.id,
+          citationNumber: c.citationNumber || idx + 1,
+          documentId: c.documentId,
+          documentName: c.documentName || "Source",
+          chunkId: c.chunkId,
+          pageNumber: c.pageNumber ?? null,
+          sourceUrl: c.sourceUrl || "",
+          excerpt: c.excerpt || "",
+          similarityScore: c.similarityScore || 0
+        }));
+      if (validCitations.length > 0) {
+        await Citation.insertMany(validCitations);
+      }
+    }
+
+    if (Array.isArray(inputCodeValidations) && inputCodeValidations.length > 0 && !generationJobId) {
+      const docs = inputCodeValidations.map((cv, idx) => ({
+        articleId: draft._id,
+        userId: req.user.id,
+        blockIndex: cv.blockIndex ?? idx,
+        language: cv.language || "text",
+        code: cv.code || "",
+        status: cv.status || "not_validated",
+        syntaxValid: Boolean(cv.syntaxValid),
+        stdout: cv.stdout || "",
+        stderr: cv.stderr || "",
+        exitCode: cv.exitCode ?? null,
+        durationMs: cv.durationMs || 0,
+        errorMessage: cv.errorMessage || "",
+        suggestedFix: cv.suggestedFix || ""
+      }));
+      await CodeValidationResult.insertMany(docs);
+    }
+
+    res.status(201).json(draft);
+  } catch (error) {
+    next(error);
+  }
+};
+
+export const updateDraft = async (req, res, next) => {
+  try {
+    const { id } = req.params;
+    if (!isValidObjectId(id)) {
+      return next(new AppError("Invalid Draft ID format", 400, "INVALID_ID"));
     }
 
     const draft = await Draft.findById(id);
     if (!draft) {
-      return res.status(404).json({ message: "Draft not found" });
+      return next(new AppError("Draft not found to update", 404, "NOT_FOUND"));
+    }
+
+    assertOwnership(draft, req.user.id);
+
+    const previousContent = draft.content;
+    const previousTitle = draft.title;
+    const {
+      title,
+      content,
+      topic,
+      articleType,
+      audience,
+      difficulty,
+      tone,
+      visibility,
+      checkpointName,
+      authorType,
+      summary
+    } = req.body;
+
+    if (title !== undefined) draft.title = title.trim();
+    if (content !== undefined) draft.content = content.trim();
+    if (topic !== undefined) draft.topic = topic;
+    if (articleType !== undefined) draft.articleType = articleType;
+    if (audience !== undefined) draft.audience = audience;
+    if (difficulty !== undefined) draft.difficulty = difficulty;
+    if (tone !== undefined) draft.tone = tone;
+    if (visibility !== undefined) {
+      draft.visibility = visibility;
+      if (visibility === "public" && !draft.shareSlug) {
+        draft.shareSlug = crypto.randomBytes(8).toString("hex");
+      }
+    }
+
+    await draft.save();
+
+    const contentChanged =
+      (title !== undefined && title.trim() !== previousTitle) ||
+      (content !== undefined && content.trim() !== previousContent) ||
+      Boolean(checkpointName);
+
+    if (contentChanged) {
+      await createVersionSnapshot({
+        article: draft,
+        userId: req.user.id,
+        authorType: authorType || "user",
+        summary: summary || (checkpointName ? `Checkpoint: ${checkpointName}` : "Updated article"),
+        checkpointName: checkpointName || "",
+        previousContent
+      });
+
+      // Revalidate existing citations against edited content
+      if (content !== undefined && content.trim() !== previousContent) {
+        const existingCitations = await Citation.find({ articleId: draft._id });
+        const lowerArticle = draft.content.toLowerCase();
+        for (const cit of existingCitations) {
+          if (cit.verificationStatus === "source_deleted") continue;
+          const terms = (cit.excerpt || "")
+            .toLowerCase()
+            .split(/\W+/)
+            .filter((t) => t.length >= 5);
+          const sample = terms.slice(0, 12);
+          const overlap = sample.filter((t) => lowerArticle.includes(t)).length;
+          const nextStatus = sample.length > 0 && overlap >= 1 ? "verified" : "unverified";
+          if (cit.verificationStatus !== nextStatus) {
+            cit.verificationStatus = nextStatus;
+            await cit.save();
+          }
+        }
+      }
     }
 
     res.status(200).json(draft);
   } catch (error) {
-    console.error("Error fetching draft by ID:", error);
-    res.status(500).json({ message: "Error retrieving draft" });
+    next(error);
   }
 };
 
-export const createDraft = async (req, res) => {
+export const deleteDraft = async (req, res, next) => {
   try {
-    const { title, content } = req.body;
-
-    if (!title || !content || !title.trim() || !content.trim()) {
-      return res.status(400).json({ message: "Title and content are required." });
+    const { id } = req.params;
+    if (!isValidObjectId(id)) {
+      return next(new AppError("Invalid Draft ID format", 400, "INVALID_ID"));
     }
 
-    const draft = await Draft.create({
-      title: title.trim(),
-      content: content.trim()
+    const draft = await Draft.findById(id);
+    if (!draft) {
+      return next(new AppError("Draft not found to delete", 404, "NOT_FOUND"));
+    }
+
+    assertOwnership(draft, req.user.id);
+
+    await Promise.all([
+      Draft.findByIdAndDelete(id),
+      ArticleVersion.deleteMany({ articleId: id }),
+      Citation.deleteMany({ articleId: id }),
+      CodeValidationResult.deleteMany({ articleId: id })
+    ]);
+
+    res.status(200).json({ success: true, message: "Draft deleted successfully", id });
+  } catch (error) {
+    next(error);
+  }
+};
+
+export const updateVisibility = async (req, res, next) => {
+  try {
+    const { id } = req.params;
+    const { visibility } = req.body;
+    if (!isValidObjectId(id)) {
+      return next(new AppError("Invalid Draft ID format", 400, "INVALID_ID"));
+    }
+    if (!["private", "public"].includes(visibility)) {
+      return next(new AppError("Visibility must be private or public", 400, "INVALID_VISIBILITY"));
+    }
+
+    const draft = await Draft.findById(id);
+    if (!draft) return next(new AppError("Article not found", 404, "NOT_FOUND"));
+    assertOwnership(draft, req.user.id);
+
+    draft.visibility = visibility;
+    if (visibility === "public" && !draft.shareSlug) {
+      draft.shareSlug = crypto.randomBytes(8).toString("hex");
+    }
+    await draft.save();
+
+    res.status(200).json({
+      success: true,
+      visibility: draft.visibility,
+      shareSlug: draft.visibility === "public" ? draft.shareSlug : null
+    });
+  } catch (error) {
+    next(error);
+  }
+};
+
+export const getArticleVersions = async (req, res, next) => {
+  try {
+    const { id } = req.params;
+    if (!isValidObjectId(id)) {
+      return next(new AppError("Invalid Article ID", 400, "INVALID_ID"));
+    }
+
+    const draft = await Draft.findById(id).lean();
+    if (!draft) return next(new AppError("Article not found", 404, "NOT_FOUND"));
+    assertOwnership(draft, req.user.id);
+
+    const versions = await ArticleVersion.find({ articleId: id })
+      .sort({ versionNumber: -1 })
+      .lean();
+
+    res.status(200).json({ success: true, versions, currentVersion: draft.currentVersion });
+  } catch (error) {
+    next(error);
+  }
+};
+
+export const compareArticleVersions = async (req, res, next) => {
+  try {
+    const { id } = req.params;
+    const fromNum = parseInt(req.query.from, 10);
+    const toNum = parseInt(req.query.to, 10);
+
+    if (!isValidObjectId(id) || Number.isNaN(fromNum) || Number.isNaN(toNum)) {
+      return next(new AppError("Invalid article ID or version numbers", 400, "INVALID_PARAMS"));
+    }
+
+    const draft = await Draft.findById(id).lean();
+    if (!draft) return next(new AppError("Article not found", 404, "NOT_FOUND"));
+    assertOwnership(draft, req.user.id);
+
+    const [fromVer, toVer] = await Promise.all([
+      ArticleVersion.findOne({ articleId: id, versionNumber: fromNum }).lean(),
+      ArticleVersion.findOne({ articleId: id, versionNumber: toNum }).lean()
+    ]);
+
+    if (!fromVer || !toVer) {
+      return next(new AppError("One or both versions not found", 404, "VERSION_NOT_FOUND"));
+    }
+
+    const diff = computeLineDiff(fromVer.content, toVer.content);
+    res.status(200).json({
+      success: true,
+      from: fromVer,
+      to: toVer,
+      titleChanged: fromVer.title !== toVer.title,
+      ...diff
+    });
+  } catch (error) {
+    next(error);
+  }
+};
+
+export const createCheckpoint = async (req, res, next) => {
+  try {
+    const { id } = req.params;
+    const { checkpointName, summary } = req.body;
+    if (!isValidObjectId(id)) return next(new AppError("Invalid Article ID", 400, "INVALID_ID"));
+    if (!checkpointName || !checkpointName.trim()) {
+      return next(new AppError("Checkpoint name is required", 400, "VALIDATION_ERROR"));
+    }
+
+    const draft = await Draft.findById(id);
+    if (!draft) return next(new AppError("Article not found", 404, "NOT_FOUND"));
+    assertOwnership(draft, req.user.id);
+
+    const version = await createVersionSnapshot({
+      article: draft,
+      userId: req.user.id,
+      authorType: "user",
+      summary: summary || `Checkpoint: ${checkpointName.trim()}`,
+      checkpointName: checkpointName.trim()
     });
 
-    res.status(201).json(draft);
+    res.status(201).json({ success: true, version });
   } catch (error) {
-    console.error("Error creating draft:", error);
-    res.status(500).json({ message: "Failed to create draft" });
+    next(error);
   }
 };
 
-export const updateDraft = async (req, res) => {
+export const restoreArticleVersion = async (req, res, next) => {
   try {
-    const { id } = req.params;
-    const { title, content } = req.body;
-
-    if (!isValidObjectId(id)) {
-      return res.status(400).json({ message: "Invalid Draft ID format" });
+    const { id, versionNumber } = req.params;
+    const targetNum = parseInt(versionNumber, 10);
+    if (!isValidObjectId(id) || Number.isNaN(targetNum)) {
+      return next(new AppError("Invalid Article ID or version number", 400, "INVALID_PARAMS"));
     }
 
-    if (title !== undefined && (!title || !title.trim())) {
-      return res.status(400).json({ message: "Title cannot be empty" });
+    const draft = await Draft.findById(id);
+    if (!draft) return next(new AppError("Article not found", 404, "NOT_FOUND"));
+    assertOwnership(draft, req.user.id);
+
+    const targetVersion = await ArticleVersion.findOne({
+      articleId: id,
+      versionNumber: targetNum
+    }).lean();
+
+    if (!targetVersion) {
+      return next(new AppError("Target version not found", 404, "VERSION_NOT_FOUND"));
     }
 
-    if (content !== undefined && (!content || !content.trim())) {
-      return res.status(400).json({ message: "Content cannot be empty" });
-    }
+    const previousContent = draft.content;
+    draft.title = targetVersion.title;
+    draft.content = targetVersion.content;
+    await draft.save();
 
-    const updateFields = {};
-    if (title !== undefined) updateFields.title = title.trim();
-    if (content !== undefined) updateFields.content = content.trim();
+    const newVersion = await createVersionSnapshot({
+      article: draft,
+      userId: req.user.id,
+      authorType: "user",
+      summary: `Restored from v${targetNum}`,
+      checkpointName: `Restored v${targetNum}`,
+      restoredFromVersion: targetNum,
+      previousContent
+    });
 
-    const updated = await Draft.findByIdAndUpdate(
-      id,
-      { $set: updateFields },
-      { new: true, runValidators: true }
-    );
-
-    if (!updated) {
-      return res.status(404).json({ message: "Draft not found to update" });
-    }
-
-    res.status(200).json(updated);
+    res.status(200).json({
+      success: true,
+      draft,
+      restoredVersion: newVersion
+    });
   } catch (error) {
-    console.error("Error updating draft:", error);
-    res.status(500).json({ message: "Failed to update draft" });
+    next(error);
   }
 };
 
-export const deleteDraft = async (req, res) => {
+export const claimLegacyDrafts = async (req, res, next) => {
   try {
-    const { id } = req.params;
-
-    if (!isValidObjectId(id)) {
-      return res.status(400).json({ message: "Invalid Draft ID format" });
-    }
-
-    const deleted = await Draft.findByIdAndDelete(id);
-    if (!deleted) {
-      return res.status(404).json({ message: "Draft not found to delete" });
-    }
-
-    res.status(200).json({ message: "Draft deleted successfully", id });
+    const claimedCount = await claimLegacyDraftsForUser(req.user.id);
+    res.status(200).json({
+      success: true,
+      claimedCount,
+      message: `${claimedCount} legacy draft(s) assigned to your account`
+    });
   } catch (error) {
-    console.error("Error deleting draft:", error);
-    res.status(500).json({ message: "Failed to delete draft" });
+    next(error);
   }
 };

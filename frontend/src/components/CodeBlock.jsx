@@ -1,42 +1,60 @@
 import React, { useState } from "react";
 import { CheckIcon } from "./Icons";
 
-// Helper to apply lightweight syntax highlighting to code text
-function highlightCode(code, lang) {
-  if (!code) return "";
-
-  // Escape HTML characters
-  let html = code
+function escapeHtml(str) {
+  return str
     .replace(/&/g, "&amp;")
     .replace(/</g, "&lt;")
     .replace(/>/g, "&gt;");
+}
 
-  // Comments
-  html = html.replace(/(\/\/[^\n]*|\/\*[\s\S]*?\*\/)/g, '<span class="token-comment">$1</span>');
+// Single-pass tokenizer avoids re-matching inside injected <span class="..."> tags
+function highlightCode(code) {
+  if (!code) return "";
 
-  // Strings (double quotes, single quotes, backticks)
-  html = html.replace(/(["'`])(?:(?=(\\?))\2[\s\S])*?\1/g, '<span class="token-string">$&</span>');
+  const tokenRegex =
+    /(\/\/[^\n]*|\/\*[\s\S]*?\*\/|#[^\n]*)|("(?:\\[\s\S]|[^"\\])*"|'(?:\\[\s\S]|[^'\\])*'|`(?:\\[\s\S]|[^`\\])*`)|\b(import|export|default|from|function|const|let|var|return|if|else|elif|for|while|switch|case|break|continue|try|catch|finally|throw|raise|async|await|class|extends|implements|new|this|self|super|type|interface|enum|def|lambda|pass|with|as|in|is|not|and|or|True|False|None|true|false|null|undefined|int|float|double|char|bool|void|struct|namespace|using|public|private|protected|include|std|cout|cin|auto)\b|\b([a-zA-Z_$][a-zA-Z0-9_$]*)(?=\s*\()|\b(\d+(?:\.\d+)?)\b/g;
 
-  // Keywords
-  const keywords = /\b(import|export|default|from|function|const|let|var|return|if|else|for|while|switch|case|break|try|catch|async|await|class|extends|new|this|type|interface)\b/g;
-  html = html.replace(keywords, '<span class="token-keyword">$1</span>');
+  let result = "";
+  let lastIndex = 0;
+  let match;
 
-  // JSX / HTML Tags (<div, </div, <h1, etc)
-  html = html.replace(/&lt;(\/?[a-zA-Z0-9]+)/g, '&lt;<span class="token-tag">$1</span>');
+  while ((match = tokenRegex.exec(code)) !== null) {
+    if (match.index > lastIndex) {
+      result += escapeHtml(code.slice(lastIndex, match.index));
+    }
 
-  // Function calls (e.g. useState(), console.log())
-  html = html.replace(/\b([a-zA-Z_$][a-zA-Z0-9_$]*)(?=\()/g, '<span class="token-function">$1</span>');
+    const [full, comment, str, keyword, fnCall, num] = match;
+    const escaped = escapeHtml(full);
 
-  // Numbers
-  html = html.replace(/\b(\d+)\b/g, '<span class="token-number">$1</span>');
+    if (comment) {
+      result += `<span class="token-comment">${escaped}</span>`;
+    } else if (str) {
+      result += `<span class="token-string">${escaped}</span>`;
+    } else if (keyword) {
+      result += `<span class="token-keyword">${escaped}</span>`;
+    } else if (fnCall) {
+      result += `<span class="token-function">${escaped}</span>`;
+    } else if (num) {
+      result += `<span class="token-number">${escaped}</span>`;
+    } else {
+      result += escaped;
+    }
 
-  return html;
+    lastIndex = tokenRegex.lastIndex;
+  }
+
+  if (lastIndex < code.length) {
+    result += escapeHtml(code.slice(lastIndex));
+  }
+
+  return result;
 }
 
 export function CodeBlock({ inline, className, children, ...props }) {
   const [copied, setCopied] = useState(false);
   const rawCode = String(children).replace(/\n$/, "");
-  const match = /language-(\w+)/.exec(className || "");
+  const match = /language-([a-zA-Z0-9_+-]+)/.exec(className || "");
   const language = match ? match[1] : "code";
 
   const handleCopy = () => {
@@ -45,8 +63,7 @@ export function CodeBlock({ inline, className, children, ...props }) {
     setTimeout(() => setCopied(false), 2000);
   };
 
-  // Inline code snippet styling
-  if (inline || !rawCode.includes("\n") && !className) {
+  if (inline || (!rawCode.includes("\n") && !className)) {
     return (
       <code className="inline-code-pill" {...props}>
         {children}
@@ -54,7 +71,6 @@ export function CodeBlock({ inline, className, children, ...props }) {
     );
   }
 
-  // Multiline IDE Code Block
   return (
     <div className="code-block-wrapper">
       <div className="code-block-header">
@@ -62,7 +78,7 @@ export function CodeBlock({ inline, className, children, ...props }) {
           <span className="lang-dot"></span>
           <span>{language}</span>
         </div>
-        <button className="copy-code-btn" onClick={handleCopy}>
+        <button type="button" className="copy-code-btn" onClick={handleCopy}>
           {copied ? (
             <>
               <CheckIcon className="w-3.5 h-3.5" />
@@ -84,7 +100,7 @@ export function CodeBlock({ inline, className, children, ...props }) {
         <pre>
           <code
             dangerouslySetInnerHTML={{
-              __html: highlightCode(rawCode, language)
+              __html: highlightCode(rawCode)
             }}
           />
         </pre>

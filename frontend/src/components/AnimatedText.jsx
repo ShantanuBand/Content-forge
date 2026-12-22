@@ -11,7 +11,6 @@ export function AnimatedText({
   className = "",
   speed = 90, // ms per letter
   initialDelay = 150, // ms before reveal begins
-  as: Component = "span",
   interactive = true,
   showCursor = false
 }) {
@@ -21,8 +20,8 @@ export function AnimatedText({
   const characters = Array.from(text);
 
   useEffect(() => {
-    setVisibleCount(0);
     const startTimer = setTimeout(() => {
+      setVisibleCount(0);
       const interval = setInterval(() => {
         setVisibleCount((prev) => {
           if (prev < characters.length) {
