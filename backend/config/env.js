@@ -30,7 +30,8 @@ const envSchema = z.object({
   JWT_REFRESH_SECRET: z.string().min(16).optional(),
   JWT_ACCESS_EXPIRES_IN: z.string().default("15m"),
   JWT_REFRESH_EXPIRES_DAYS: z.coerce.number().int().positive().default(7),
-  CORS_ORIGINS: z.string().default("http://localhost:5173,http://localhost:5000"),
+  CORS_ORIGINS: z.string().default("http://localhost:5173,http://localhost:5000,https://content-forge-ec9l.onrender.com"),
+  RENDER_EXTERNAL_URL: z.string().trim().optional(),
   GROQ_API_KEY: z.string().optional(),
   GEMINI_API_KEY: z.string().optional(),
   GOOGLE_API_KEY: z.string().optional(),
@@ -113,6 +114,15 @@ export function validateEnvConfig(rawEnv = process.env) {
   const ephemeralAccess = crypto.randomBytes(32).toString("hex");
   const ephemeralRefresh = crypto.randomBytes(32).toString("hex");
 
+  const corsOriginsSet = new Set(
+    data.CORS_ORIGINS.split(",")
+      .map((o) => o.trim().replace(/\/+$/, ""))
+      .filter(Boolean)
+  );
+  if (data.RENDER_EXTERNAL_URL) {
+    corsOriginsSet.add(data.RENDER_EXTERNAL_URL.replace(/\/+$/, ""));
+  }
+
   return {
     ok: true,
     errors: [],
@@ -121,9 +131,7 @@ export function validateEnvConfig(rawEnv = process.env) {
       JWT_ACCESS_SECRET: data.JWT_ACCESS_SECRET || ephemeralAccess,
       JWT_REFRESH_SECRET: data.JWT_REFRESH_SECRET || ephemeralRefresh,
       USING_EPHEMERAL_JWT: !data.JWT_ACCESS_SECRET || !data.JWT_REFRESH_SECRET,
-      CORS_ORIGIN_LIST: data.CORS_ORIGINS.split(",")
-        .map((o) => o.trim())
-        .filter(Boolean),
+      CORS_ORIGIN_LIST: Array.from(corsOriginsSet),
       GEMINI_KEY: data.GEMINI_API_KEY || data.GOOGLE_API_KEY || ""
     }
   };

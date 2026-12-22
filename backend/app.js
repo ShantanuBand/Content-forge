@@ -10,7 +10,8 @@ import { env } from "./config/env.js";
 import { swaggerSpec } from "./config/swagger.js";
 import { sanitizeNoSqlMiddleware } from "./utils/security.js";
 import { apiRateLimiter } from "./middleware/rateLimiters.js";
-import { errorHandler, notFoundHandler } from "./middleware/errorHandler.js";
+import { AppError, errorHandler, notFoundHandler } from "./middleware/errorHandler.js";
+import { requireDatabaseReady } from "./services/dbService.js";
 
 import healthRoutes, { setHealthProviders } from "./routes/healthRoutes.js";
 import authRoutes from "./routes/authRoutes.js";
@@ -51,57 +52,87 @@ app.use(
   })
 );
 
-app.use(
-  cors({
-    origin(origin, callback) {
-      if (!origin) return callback(null, true);
-      if (env.CORS_ORIGIN_LIST.includes(origin)) {
-        return callback(null, true);
-      }
-      return callback(new Error(`CORS policy blocked origin: ${origin}`));
-    },
-    credentials: true,
-    methods: ["GET", "POST", "PUT", "PATCH", "DELETE", "OPTIONS"],
-    allowedHeaders: ["Content-Type", "Authorization", "Last-Event-ID"]
-  })
-);
+/**
+ * Scoped API CORS middleware:
+ * - Allows non-browser clients (no Origin header) and same-origin requests matching request Host.
+ * - Allows explicitly allowlisted origins from CORS_ORIGINS and RENDER_EXTERNAL_URL.
+ * - Rejects unauthorized cross-origin requests with HTTP 403 (never 500), and never blocks static assets.
+ */
+const apiCorsMiddleware = cors((req, callback) => {
+  const originHeader = req.headers.origin;
+  if (!originHeader) {
+    return callback(null, {
+      origin: true,
+      credentials: true,
+      methods: ["GET", "POST", "PUT", "PATCH", "DELETE", "OPTIONS"],
+      allowedHeaders: ["Content-Type", "Authorization", "Last-Event-ID"]
+    });
+  }
+
+  const normalizedOrigin = originHeader.replace(/\/+$/, "");
+  const hostHeader = req.get("host");
+  const proto = req.protocol || "http";
+  const sameOriginCurrent = hostHeader ? `${proto}://${hostHeader}` : "";
+  const sameOriginHttps = hostHeader ? `https://${hostHeader}` : "";
+
+  if (
+    normalizedOrigin === sameOriginCurrent ||
+    normalizedOrigin === sameOriginHttps ||
+    env.CORS_ORIGIN_LIST.includes(normalizedOrigin)
+  ) {
+    return callback(null, {
+      origin: true,
+      credentials: true,
+      methods: ["GET", "POST", "PUT", "PATCH", "DELETE", "OPTIONS"],
+      allowedHeaders: ["Content-Type", "Authorization", "Last-Event-ID"]
+    });
+  }
+
+  return callback(new AppError(`CORS policy blocked origin: ${normalizedOrigin}`, 403, "CORS_FORBIDDEN"));
+});
 
 app.use(cookieParser());
 app.use(express.json({ limit: "2mb" }));
 app.use(express.urlencoded({ extended: true, limit: "2mb" }));
 app.use(sanitizeNoSqlMiddleware);
 
+// Apply CORS and rate limiting strictly to /api routes so static frontend assets are never blocked
+app.use("/api", apiCorsMiddleware);
 app.use("/api", apiRateLimiter);
 
-// System & Docs
+// System, Health & OpenAPI Docs (available regardless of database readiness)
 app.use("/api/health", healthRoutes);
 app.get("/api/docs.json", (_req, res) => res.json(swaggerSpec));
 app.use("/api/docs", swaggerUi.serve, swaggerUi.setup(swaggerSpec));
-
-// Core APIs
-app.use("/api/auth", authRoutes);
-app.use("/api/drafts", draftRoutes);
-app.use("/api/articles", draftRoutes);
-app.use("/api/documents", documentRoutes);
-app.use("/api/generations", generationRoutes);
-app.use("/api/ai", aiRoutes);
 app.use("/api/code", codeRoutes);
-app.use("/api/analytics", analyticsRoutes);
-app.use("/api/export", exportRoutes);
-app.use("/api/public", publicRoutes);
+
+// Database-dependent Core APIs (fail fast with HTTP 503 if MongoDB is disconnected)
+app.use("/api/auth", requireDatabaseReady, authRoutes);
+app.use("/api/drafts", requireDatabaseReady, draftRoutes);
+app.use("/api/articles", requireDatabaseReady, draftRoutes);
+app.use("/api/documents", requireDatabaseReady, documentRoutes);
+app.use("/api/generations", requireDatabaseReady, generationRoutes);
+app.use("/api/ai", requireDatabaseReady, aiRoutes);
+app.use("/api/analytics", requireDatabaseReady, analyticsRoutes);
+app.use("/api/export", requireDatabaseReady, exportRoutes);
+app.use("/api/public", requireDatabaseReady, publicRoutes);
 
 // Return 404 JSON for unmatched API endpoints
 app.use("/api", notFoundHandler);
 
-// ---------- FRONTEND SERVING ----------
+// ---------- FRONTEND SERVING (Same-Origin Static Assets & SPA Fallback) ----------
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
 const distDir = path.join(__dirname, "../frontend/dist");
 
 app.use(express.static(distDir));
 
-app.get("*", (_req, res) => {
-  res.sendFile(path.join(distDir, "index.html"));
+app.get("*", (req, res) => {
+  // Never serve index.html for missing JS/CSS/media files in /assets/
+  if (req.path.startsWith("/assets/")) {
+    return res.status(404).end();
+  }
+  return res.sendFile(path.join(distDir, "index.html"));
 });
 
 // Centralized Error Handler
